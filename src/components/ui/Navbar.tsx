@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef, useSyncExternalStore, useCallback } from 'react';
 import Link from 'next/link';
+import Image from 'next/image';
 import { usePathname, useRouter } from 'next/navigation';
 import { Menu, X, ArrowRight, Volume2, VolumeX, RotateCcw, ChevronRight, Heart } from 'lucide-react';
 import { useQuestionnaire } from '@/contexts/QuestionnaireContext';
@@ -249,14 +250,21 @@ export function Navbar() {
               className="flex items-center gap-1 sm:gap-2 group cursor-pointer shrink-0 min-h-[44px] min-w-[44px]"
               aria-label={`${APP_NAME} - Beranda`}
             >
-              <div className="w-7 h-7 sm:w-8 sm:h-8 bg-[#2A160E] border-2 border-[#F59E0B] flex items-center justify-center text-[#FDE68A] shadow-[2px_2px_0_0_#000] group-hover:bg-[#3D1F13] transition-colors shrink-0">
-                <span className="font-pixel text-[11px] sm:text-xs">U</span>
+              <div className="w-7 h-7 sm:w-8 sm:h-8 bg-[#2A160E] border-2 border-[#F59E0B] flex items-center justify-center p-0.5 shadow-[2px_2px_0_0_#000] group-hover:bg-[#3D1F13] transition-colors shrink-0 overflow-hidden">
+                <Image
+                  src="/logos/roadshow.png"
+                  alt="Logo Roadshow 2027"
+                  width={32}
+                  height={32}
+                  className="w-full h-full object-contain"
+                  priority
+                />
               </div>
               <div className="shrink-0 flex flex-col justify-center" data-testid="navbar-brand-text">
                 {/* On phone <= 430px (and < md): two-line stack so full name is visible without truncation */}
                 <div className="navbar-brand-mobile leading-none gap-0.5">
                   <span className="font-pixel text-[7.5px] text-[#FDE68A] tracking-wider leading-none whitespace-nowrap">
-                    UNLOCK
+                    SEEK
                   </span>
                   <span className="font-pixel text-[6.5px] text-white tracking-tight leading-none whitespace-nowrap">
                     THE UNSEEN

@@ -19,15 +19,16 @@ if (!fs.existsSync(OUTPUT_DIR)) {
   fs.mkdirSync(OUTPUT_DIR, { recursive: true });
 }
 
-// Convert local fonts to Base64 data URIs for deterministic offline rendering
+// Convert local fonts and logos to Base64 data URIs for deterministic offline rendering
 const silkscreen700Base64 = fs.readFileSync(path.join(FONTS_DIR, 'silkscreen-700.woff2')).toString('base64');
 const geistSansBase64 = fs.readFileSync(path.join(FONTS_DIR, 'geist-sans.woff2')).toString('base64');
 const geistMonoBase64 = fs.readFileSync(path.join(FONTS_DIR, 'geist-mono.woff2')).toString('base64');
+const roadshowLogoBase64 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'logos', 'roadshow.png')).toString('base64');
 
 // Brand configuration from brand.ts
-const APP_NAME = 'Unlock The Unseen';
+const APP_NAME = 'Seek The Unseen';
 const TAGLINE = 'Find Your Potential, Define Your Next Move';
-const EVENT_NAME = 'Roadshow Sedulur Serang Diponegoro 2027';
+const EVENT_NAME = 'Roadshow Sedulur Serang Diponegoro 2027 — Seek The Unseen';
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://roadshow-2027.vercel.app';
 const SHORT_URL = SITE_URL.replace(/^https?:\/\//, '').replace(/\/$/, '');
 
@@ -38,7 +39,7 @@ const CARDS = [
     title: APP_NAME,
     subtitle: TAGLINE,
     badge: '70 PROGRAM STUDI • HMIM INTEREST MATCHING',
-    footer: `${SHORT_URL} • Unlock The Unseen`,
+    footer: `${SHORT_URL} • Seek The Unseen`,
   },
   {
     fileName: 'og-results.png',
@@ -301,7 +302,7 @@ function generateHtml(card) {
 
     <div class="footer-row">
       <div class="footer-left">
-        <div class="icon-box">U</div>
+        <img src="data:image/png;base64,${roadshowLogoBase64}" style="width: 44px; height: 44px; object-fit: contain; border-radius: 8px; box-shadow: 2px 2px 0 #000;" alt="Logo Roadshow 2027" />
         <div>
           <div class="footer-brand">${APP_NAME}</div>
           <div class="footer-sub">${EVENT_NAME}</div>

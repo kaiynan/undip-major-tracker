@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import Image from 'next/image';
 import {
   Brain,
   Compass,
@@ -9,6 +10,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { APP_NAME, EVENT_NAME, TAGLINE } from '@/config/brand';
+import { OFFICIAL_LOGOS } from '@/config/logos';
 import { ConsultCta } from '@/components/contact/ConsultCta';
 
 const DIMENSIONS = [
@@ -116,6 +118,47 @@ export function PixelTentangKamiScene() {
                 </div>
               );
             })}
+          </div>
+        </div>
+
+        {/* 4 Official Brand & Institutional Identities */}
+        <div className="bg-[#24130C] border-2 border-[#78350F] p-6 sm:p-8 pixelated shadow-[3px_3px_0_0_#0F0804]">
+          <div className="max-w-3xl mb-6">
+            <span className="font-pixel text-[10px] text-[#F59E0B] uppercase block mb-1">
+              IDENTITAS RESMI PLATFORM & ACARA
+            </span>
+            <h3 className="font-pixel text-sm sm:text-lg text-white">
+              Sinergi Penyelenggaraan Roadshow 2027
+            </h3>
+            <p className="text-xs text-amber-100/75 mt-2 leading-relaxed">
+              Program eksplorasi ini terlaksana atas kolaborasi erat komunitas mahasiswa daerah, institusi perguruan tinggi, dan mitra pendukung:
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
+            {OFFICIAL_LOGOS.map((logo) => (
+              <div
+                key={logo.id}
+                className="bg-[#1A0E08] border border-[#78350F] p-4 flex flex-col items-center text-center justify-between h-full min-h-[170px] shadow-[2px_2px_0_0_#0F0804]"
+              >
+                <div className="w-16 h-16 sm:w-20 sm:h-20 flex items-center justify-center p-2 mb-2 bg-[#2A160E] border border-[#78350F]/60">
+                  <Image
+                    src={logo.src}
+                    alt={logo.alt}
+                    width={80}
+                    height={80}
+                    className="max-w-full max-h-full object-contain"
+                  />
+                </div>
+                <div>
+                  <span className="font-pixel text-[8px] bg-[#9A3412] text-[#FDE68A] px-2 py-0.5 border border-[#F59E0B] inline-block mb-1.5 uppercase">
+                    {logo.role}
+                  </span>
+                  <h4 className="font-pixel text-xs text-white mb-1">{logo.name}</h4>
+                  <p className="text-[11px] text-amber-100/70 font-mono">{logo.description}</p>
+                </div>
+              </div>
+            ))}
           </div>
         </div>
 

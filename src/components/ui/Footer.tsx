@@ -2,6 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
+import Image from 'next/image';
 import { usePathname } from 'next/navigation';
 import { ExternalLink } from 'lucide-react';
 import { APP_NAME, EVENT_NAME, TAGLINE, THEME } from '@/config/brand';
@@ -21,8 +22,14 @@ export function Footer() {
           {/* Brand info */}
           <div className="md:col-span-2 space-y-4">
             <div className="flex items-center gap-3">
-              <div className="w-9 h-9 bg-[#102A56] border-2 border-[#FCD34D] flex items-center justify-center text-[#FCD34D] shadow-[2px_2px_0_0_#000]">
-                <span className="font-pixel text-xs">U</span>
+              <div className="w-10 h-10 bg-[#102A56] border-2 border-[#FCD34D] flex items-center justify-center p-1 shadow-[2px_2px_0_0_#000] shrink-0 overflow-hidden">
+                <Image
+                  src="/logos/roadshow.png"
+                  alt="Roadshow 2027"
+                  width={36}
+                  height={36}
+                  className="w-full h-full object-contain"
+                />
               </div>
               <div>
                 <span className="font-pixel text-xs sm:text-sm text-white tracking-wide block">
@@ -39,6 +46,45 @@ export function Footer() {
             <p className="text-xs text-slate-400 leading-relaxed max-w-lg font-normal">
               Platform eksplorasi minat dan rekomendasi program studi Universitas Diponegoro. Dirancang khusus untuk membantu calon mahasiswa menemukan jurusan impian secara obyektif dan komprehensif.
             </p>
+
+            {/* Official Institutional & Partner Logos */}
+            <div className="pt-2">
+              <span className="font-pixel text-[8px] text-amber-200/60 uppercase tracking-widest block mb-2">
+                Penyelenggara & Mitra Resmi
+              </span>
+              <div className="flex items-center gap-4 flex-wrap">
+                <div className="flex items-center gap-1.5 bg-[#0A1428] border border-[#1E3A8A] px-2 py-1 shadow-[1px_1px_0_0_#000]">
+                  <Image
+                    src="/logos/undip.png"
+                    alt="Universitas Diponegoro"
+                    width={20}
+                    height={20}
+                    className="w-5 h-5 object-contain"
+                  />
+                  <span className="font-mono text-[10px] text-slate-300">UNDIP</span>
+                </div>
+                <div className="flex items-center gap-1.5 bg-[#0A1428] border border-[#1E3A8A] px-2 py-1 shadow-[1px_1px_0_0_#000]">
+                  <Image
+                    src="/logos/seradip.png"
+                    alt="Sedulur Serang Diponegoro"
+                    width={20}
+                    height={20}
+                    className="w-5 h-5 object-contain"
+                  />
+                  <span className="font-mono text-[10px] text-slate-300">SERADIP</span>
+                </div>
+                <div className="flex items-center gap-1.5 bg-[#0A1428] border border-[#1E3A8A] px-2 py-1 shadow-[1px_1px_0_0_#000]">
+                  <Image
+                    src="/logos/gema-saujana.png"
+                    alt="Gema Saujana"
+                    width={20}
+                    height={20}
+                    className="w-5 h-5 object-contain"
+                  />
+                  <span className="font-mono text-[10px] text-slate-300">Gema Saujana</span>
+                </div>
+              </div>
+            </div>
           </div>
 
           {/* Quick Links */}

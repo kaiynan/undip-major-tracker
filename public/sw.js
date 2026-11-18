@@ -1,4 +1,4 @@
-const CACHE_NAME = 'define-your-next-move-v5';
+const CACHE_NAME = 'seek-the-unseen-v1';
 
 const PRECACHE_URLS = [
   '/',
@@ -14,6 +14,10 @@ const PRECACHE_URLS = [
   '/icons/icon.svg',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
+  '/logos/roadshow.png',
+  '/logos/seradip.png',
+  '/logos/gema-saujana.png',
+  '/logos/undip.png',
   '/images/logos/undip.png',
   '/images/logos/sedulur-serang-diponegoro.png',
   '/images/logos/gema-saujana.png',

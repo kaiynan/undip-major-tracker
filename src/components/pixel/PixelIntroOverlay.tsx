@@ -180,42 +180,57 @@ export function PixelIntroOverlay({
           {/* Frame 0: Dark Screen & Loading Progress */}
           {frame === 0 && (
             <div className="relative z-20 flex flex-col items-center justify-center text-center p-4 sm:p-6 space-y-4 max-w-md w-full animate-in fade-in duration-300">
-              {/* Three Logos: Universitas Diponegoro, Sedulur Serang Diponegoro, Gema Saujana (Transparent Background) */}
-              <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-6 mb-2">
-                {/* 1. Universitas Diponegoro (UNDIP) */}
-                <div className="w-14 h-14 sm:w-20 sm:h-20 md:w-24 md:h-24 flex items-center justify-center shrink-0 drop-shadow-[0_0_8px_rgba(245,158,11,0.25)]">
+              {/* 4 Official Brand & Institutional Logos */}
+              <div className="flex flex-col items-center justify-center gap-3 mb-2">
+                {/* 1. Roadshow 2027 (Primary Brand / Event Identity) */}
+                <div className="w-16 h-16 sm:w-20 sm:h-20 flex items-center justify-center shrink-0 drop-shadow-[0_0_12px_rgba(245,158,11,0.4)]">
                   <Image
-                    src="/logos/undip.png"
-                    alt="Universitas Diponegoro"
-                    width={96}
-                    height={96}
+                    src="/logos/roadshow.png"
+                    alt="Roadshow 2027"
+                    width={80}
+                    height={80}
                     priority
                     className="max-w-full max-h-full object-contain"
                   />
                 </div>
 
-                {/* 2. Sedulur Serang Diponegoro */}
-                <div className="w-14 h-14 sm:w-20 sm:h-20 md:w-24 md:h-24 flex items-center justify-center shrink-0 drop-shadow-[0_0_8px_rgba(245,158,11,0.25)]">
-                  <Image
-                    src="/logos/sedulur-serang-diponegoro.png"
-                    alt="Sedulur Serang Diponegoro"
-                    width={96}
-                    height={96}
-                    priority
-                    className="max-w-full max-h-full object-contain"
-                  />
-                </div>
+                {/* 2. Supporting Institutional & Partner Logos (UNDIP, SERADIP, Gema Saujana) */}
+                <div className="flex items-center justify-center gap-4 sm:gap-6">
+                  {/* Universitas Diponegoro (UNDIP) */}
+                  <div className="w-10 h-10 sm:w-12 sm:h-12 flex items-center justify-center shrink-0 drop-shadow-[0_0_6px_rgba(245,158,11,0.2)]">
+                    <Image
+                      src="/logos/undip.png"
+                      alt="Universitas Diponegoro"
+                      width={48}
+                      height={48}
+                      priority
+                      className="max-w-full max-h-full object-contain"
+                    />
+                  </div>
 
-                {/* 3. Gema Saujana */}
-                <div className="w-14 h-14 sm:w-20 sm:h-20 md:w-24 md:h-24 flex items-center justify-center shrink-0 drop-shadow-[0_0_8px_rgba(245,158,11,0.25)]">
-                  <Image
-                    src="/logos/gema-saujana.png"
-                    alt="Gema Saujana"
-                    width={96}
-                    height={96}
-                    priority
-                    className="max-w-full max-h-full object-contain"
-                  />
+                  {/* Sedulur Serang Diponegoro (SERADIP) */}
+                  <div className="w-10 h-10 sm:w-12 sm:h-12 flex items-center justify-center shrink-0 drop-shadow-[0_0_6px_rgba(245,158,11,0.2)]">
+                    <Image
+                      src="/logos/seradip.png"
+                      alt="Sedulur Serang Diponegoro"
+                      width={48}
+                      height={48}
+                      priority
+                      className="max-w-full max-h-full object-contain"
+                    />
+                  </div>
+
+                  {/* Gema Saujana */}
+                  <div className="w-10 h-10 sm:w-12 sm:h-12 flex items-center justify-center shrink-0 drop-shadow-[0_0_6px_rgba(245,158,11,0.2)]">
+                    <Image
+                      src="/logos/gema-saujana.png"
+                      alt="Gema Saujana"
+                      width={48}
+                      height={48}
+                      priority
+                      className="max-w-full max-h-full object-contain"
+                    />
+                  </div>
                 </div>
               </div>
 
