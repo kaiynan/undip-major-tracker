@@ -386,20 +386,20 @@ for (const filePath of userFacingFiles) {
 // -----------------------------------------------------------------------------
 console.log('\n[GUARD 11] Validating Centralized Brand Usage (Unlock The Unseen & No Old Brand Literals)...');
 
-import { APP_NAME, APP_NAME_SHORT, TAGLINE, THEME } from '../src/config/brand';
+import { APP_NAME, APP_NAME_SHORT, TAGLINE, THEME, EVENT_NAME } from '../src/config/brand';
 
 assert(
-  APP_NAME === 'Unlock The Unseen',
+  APP_NAME === 'Seek The Unseen',
   'Guard 11 - Official Brand Name',
   'brand.ts',
-  `Expected APP_NAME to be 'Unlock The Unseen', got '${APP_NAME}'`
+  `Expected APP_NAME to be 'Seek The Unseen', got '${APP_NAME}'`
 );
 
 assert(
-  APP_NAME_SHORT === 'Unlock',
+  APP_NAME_SHORT === 'Seek',
   'Guard 11 - Official Brand Short Name',
   'brand.ts',
-  `Expected APP_NAME_SHORT to be 'Unlock', got '${APP_NAME_SHORT}'`
+  `Expected APP_NAME_SHORT to be 'Seek', got '${APP_NAME_SHORT}'`
 );
 
 assert(
@@ -410,10 +410,10 @@ assert(
 );
 
 assert(
-  THEME === 'Unlock The Unseen',
+  THEME === 'Seek The Unseen',
   'Guard 11 - Brand Theme',
   'brand.ts',
-  `Expected THEME to be 'Unlock The Unseen', got '${THEME}'`
+  `Expected THEME to be 'Seek The Unseen', got '${THEME}'`
 );
 
 assert(
@@ -423,12 +423,33 @@ assert(
   `Expected TAGLINE to be 'Find Your Potential, Define Your Next Move', got '${TAGLINE}'`
 );
 
+assert(
+  EVENT_NAME === 'Roadshow Sedulur Serang Diponegoro 2027 — Seek The Unseen',
+  'Guard 11 - Official Event Name',
+  'brand.ts',
+  `Expected EVENT_NAME to contain 'Seek The Unseen', got '${EVENT_NAME}'`
+);
+
+// Validate 4 official logos exist in public/logos/
+const requiredLogos = ['roadshow.png', 'seradip.png', 'gema-saujana.png', 'undip.png'];
+for (const logoFile of requiredLogos) {
+  const logoPath = path.join(ROOT_DIR, 'public', 'logos', logoFile);
+  assert(
+    fs.existsSync(logoPath),
+    'Guard 11 - Official Logo File Existence',
+    logoFile,
+    `Missing required logo file: public/logos/${logoFile}`
+  );
+}
+
 const FORBIDDEN_BRAND_LITERALS = [
   'UNDIP Major Matcher',
   'Major Matcher',
   'UNDIP Matcher',
   'UNDIP Major Tracker',
   'Major Tracker',
+  'Unlock The Unseen',
+  'UNLOCK THE UNSEEN',
 ];
 
 function scanDirForBrandLiteral(dir: string): { file: string; literal: string }[] {
@@ -755,7 +776,8 @@ if (process.argv.includes('--check-links')) {
 // -----------------------------------------------------------------------------
 console.log('\n===========================================================');
 if (failures.length > 0) {
-  console.error(`❌ INTEGRITY CHECK FAILED with ${failures.length} errors!`);
+  console.error(`❌ INTEGRITY CHECK FAILED with ${failures.length} errors:`);
+  failures.forEach((f) => console.error(`  - [${f.category}] ${f.item}: ${f.message}`));
   process.exit(1);
 } else {
   console.log('🎉 ALL DATA INTEGRITY & GUARD CHECKS PASSED WITH 0 ERRORS!');

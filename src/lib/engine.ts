@@ -110,11 +110,9 @@ export const DEFAULT_CONFIG: AlgorithmConfig = {
 /**
  * Menghitung cosine similarity antara dua vektor numerik.
  *
- * Cosine similarity mengukur kesamaan arah antara dua vektor, menghasilkan
- * nilai antara -1 (berlawanan sempurna) dan 1 (identik sempurna).
- *
- * Untuk kasus penggunaan kita, semua nilai non-negatif, sehingga hasilnya
- * selalu dalam rentang [0, 1].
+ * Mengukur kesamaan arah antara dua vektor dalam rentang [0, 1].
+ * Validasi ketat: panjang vektor harus identik, nilai non-finite (NaN / Infinity)
+ * dinormalisasi aman, dan vektor nol menghasilkan 0.
  *
  * @param a - Vektor pertama (profil pengguna)
  * @param b - Vektor kedua (profil program studi)
@@ -122,33 +120,71 @@ export const DEFAULT_CONFIG: AlgorithmConfig = {
  *          salah satu vektor adalah vektor nol.
  */
 export function cosineSimilarity(a: number[], b: number[]): number {
-  // Vektor harus memiliki panjang yang sama
-  const len = Math.min(a.length, b.length);
-  if (len === 0) return 0;
+  if (a.length === 0 && b.length === 0) return 0;
+  if (a.length !== b.length) {
+    throw new Error(
+      `Dimension mismatch in cosineSimilarity: vector a has length ${a.length}, but vector b has length ${b.length}`
+    );
+  }
 
+  const len = a.length;
   let dotProduct = 0;
   let magnitudeA = 0;
   let magnitudeB = 0;
 
   for (let i = 0; i < len; i++) {
-    dotProduct += a[i] * b[i];
-    magnitudeA += a[i] * a[i];
-    magnitudeB += b[i] * b[i];
+    const valA = Number.isFinite(a[i]) ? a[i] : 0;
+    const valB = Number.isFinite(b[i]) ? b[i] : 0;
+
+    dotProduct += valA * valB;
+    magnitudeA += valA * valA;
+    magnitudeB += valB * valB;
   }
 
   magnitudeA = Math.sqrt(magnitudeA);
   magnitudeB = Math.sqrt(magnitudeB);
 
-  // Handle zero vectors — if either vector has zero magnitude,
-  // similarity is undefined; we return 0 (no match).
-  if (magnitudeA === 0 || magnitudeB === 0) return 0;
+  // Handle zero vectors or non-finite magnitudes
+  if (magnitudeA === 0 || magnitudeB === 0 || !Number.isFinite(magnitudeA) || !Number.isFinite(magnitudeB)) {
+    return 0;
+  }
 
-  const similarity = dotProduct / (magnitudeA * magnitudeB);
+  const rawSimilarity = dotProduct / (magnitudeA * magnitudeB);
+  if (!Number.isFinite(rawSimilarity) || Number.isNaN(rawSimilarity)) {
+    return 0;
+  }
 
-  // Clamp to [0, 1] to handle floating-point imprecision.
-  // All our values are non-negative, so negative results should not occur,
-  // but we guard against edge cases.
-  return clamp(similarity, 0, 1);
+  // Clamp to [0, 1] to handle floating-point imprecision
+  return clamp(rawSimilarity, 0, 1);
+}
+
+/**
+ * Memvalidasi status kelengkapan pengisian kuisioner.
+ * Digunakan untuk membedakan antara hasil sementara (parsial) dan rekomendasi final resmi.
+ */
+export function checkAnswerCompleteness(
+  answers: UserAnswers,
+  totalQuestions: number = 36
+): {
+  isComplete: boolean;
+  answeredCount: number;
+  remainingCount: number;
+  completionRatio: number;
+} {
+  const answeredCount = Object.keys(answers).filter(
+    (key) => answers[Number(key)] !== undefined && answers[Number(key)] !== null
+  ).length;
+
+  const isComplete = answeredCount >= totalQuestions;
+  const remainingCount = Math.max(0, totalQuestions - answeredCount);
+  const completionRatio = totalQuestions > 0 ? clamp(answeredCount / totalQuestions, 0, 1) : 0;
+
+  return {
+    isComplete,
+    answeredCount,
+    remainingCount,
+    completionRatio,
+  };
 }
 
 // =============================================================================

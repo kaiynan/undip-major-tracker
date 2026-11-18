@@ -80,7 +80,28 @@ if (cosineSimilarity(v1, vZero) !== 0) {
 if (cosineSimilarity(vOrthogonal, vOrthogonal2) !== 0) {
   throw new Error('Orthogonal non-overlapping vectors must have cosine similarity = 0');
 }
-console.log('  ✓ Cosine similarity correctly handles identity, zero-vectors, and orthogonality');
+
+// Mismatched vector length must throw an explicit error rather than silently truncating
+let threwMismatch = false;
+try {
+  cosineSimilarity([1, 2], [1, 2, 3]);
+} catch (e: unknown) {
+  if (e instanceof Error) {
+    threwMismatch = e.message.includes('Dimension mismatch');
+  }
+}
+if (!threwMismatch) {
+  throw new Error('cosineSimilarity must throw on mismatched vector dimensions');
+}
+
+// Non-finite values (NaN / Infinity) handled cleanly without crashing
+const vNaN = [NaN, Infinity, 3];
+const simNan = cosineSimilarity(vNaN, [1, 2, 3]);
+if (!Number.isFinite(simNan) || simNan < 0 || simNan > 1) {
+  throw new Error('cosineSimilarity must safely handle NaN and Infinity inputs');
+}
+
+console.log('  ✓ Cosine similarity correctly handles identity, zero-vectors, orthogonality, dimension mismatch, and non-finite numbers');
 
 // -----------------------------------------------------------------------------
 // Test 4: Dimension Score Normalization (Likert 1-5 to 0-100)

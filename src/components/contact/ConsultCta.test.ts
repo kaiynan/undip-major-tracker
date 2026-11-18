@@ -1,7 +1,7 @@
 import { CONTACTS, INSTAGRAM, CONTACT_CONFIG, isContactReady, waLink, buildWaLink } from '../../config/contact';
 
 console.log('===========================================================');
-console.log('UNLOCK THE UNSEEN — SERADIP CONSULTATION TESTS');
+console.log('SEEK THE UNSEEN — SERADIP CONSULTATION TESTS');
 console.log('===========================================================');
 
 function assert(condition: boolean, testName: string, detail: string) {

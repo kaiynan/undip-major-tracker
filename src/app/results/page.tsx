@@ -304,7 +304,7 @@ export default function ResultsPage() {
           {/* Retake Questionnaire Action */}
           <button
             onClick={() => setIsRetakeModalOpen(true)}
-            className="flex items-center gap-1 px-2 py-1 sm:px-2.5 sm:py-1 rounded-lg bg-[#190E08] hover:bg-[#341A10] text-rose-300 hover:text-rose-200 border border-rose-900/60 transition-colors cursor-pointer text-xs font-bold"
+            className="flex items-center justify-center min-w-[44px] min-h-[44px] gap-1 px-2 py-1 sm:px-2.5 sm:py-1 rounded-lg bg-[#190E08] hover:bg-[#341A10] text-rose-300 hover:text-rose-200 border border-rose-900/60 transition-colors cursor-pointer text-xs font-bold"
             title="Ulangi Kuisioner (Reset & Isi Ulang)"
             aria-label="Ulangi Kuisioner (Reset & Isi Ulang)"
           >
@@ -464,6 +464,33 @@ export default function ResultsPage() {
                 </button>
               </div>
             </div>
+
+            {/* Provisional Preview Warning Banner for Partial Answers */}
+            {!isComplete && answeredCount > 0 && (
+              <div
+                className="bg-[#3D1A08] border-2 border-[#F59E0B] p-2.5 rounded-xl text-amber-200 text-xs flex items-center justify-between gap-2.5 shadow-[2px_2px_0_0_#000] animate-in fade-in"
+                role="alert"
+                aria-label="Peringatan Hasil Sementara"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <AlertCircle className="w-4 h-4 text-[#F59E0B] shrink-0 animate-pulse" />
+                  <div className="min-w-0">
+                    <span className="font-pixel text-[9px] text-[#FDE68A] uppercase block tracking-wider">
+                      HASIL SEMENTARA ({answeredCount}/{totalQuestions} SOAL)
+                    </span>
+                    <span className="text-[11px] text-amber-100/90 leading-tight block truncate sm:whitespace-normal">
+                      Lengkapi 36 soal kuesioner untuk akurasi rekomendasi final & cetak resmi.
+                    </span>
+                  </div>
+                </div>
+                <Link
+                  href="/questionnaire"
+                  className="shrink-0 px-2.5 py-1.5 bg-[#F59E0B] hover:bg-[#FBBF24] text-stone-950 font-bold font-pixel text-[9px] rounded-lg shadow-xs transition-colors"
+                >
+                  Lengkapi
+                </Link>
+              </div>
+            )}
 
             {/* Single Set of Share / Download PDF Actions (Deduplicated: ONLY here in panel/sheet header) */}
             <div className="flex items-center gap-2 pt-0.5">

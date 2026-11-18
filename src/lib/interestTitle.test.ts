@@ -1,7 +1,7 @@
 import { getInterestTitle, getAllInterestTitlePairs } from './interestTitle';
 
 console.log('===========================================================');
-console.log('UNLOCK THE UNSEEN — INTEREST TITLE UNIT TESTS');
+console.log('SEEK THE UNSEEN — INTEREST TITLE UNIT TESTS');
 console.log('===========================================================');
 
 function assert(condition: boolean, testName: string, detail: string) {
