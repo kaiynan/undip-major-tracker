@@ -1,10 +1,40 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { chromium } = require('playwright');
+const http = require('http');
+const { spawn } = require('child_process');
+const path = require('path');
 
-const BASE_URL = process.env.BASE_URL || 'http://localhost:3000';
+const PORT = 3222;
+const BASE_URL = process.env.BASE_URL || `http://localhost:${PORT}`;
+
+function isServerRunning() {
+  return new Promise((resolve) => {
+    const req = http.request(
+      { host: 'localhost', port: PORT, path: '/', method: 'HEAD', timeout: 1000 },
+      (res) => resolve(res.statusCode >= 200 && res.statusCode < 500)
+    );
+    req.on('error', () => resolve(false));
+    req.on('timeout', () => { req.destroy(); resolve(false); });
+    req.end();
+  });
+}
 
 async function runNavbarTests() {
   console.log(`🚀 Running automated Navbar overlap & responsiveness verification (320px to 2560px, step 20px) against ${BASE_URL}...`);
+
+  let serverProcess = null;
+  const running = await isServerRunning();
+  if (!running && BASE_URL.includes(`:${PORT}`)) {
+    console.log(`[INFO] Server not detected on port ${PORT}. Spawning scripts/serve-out.js...`);
+    serverProcess = spawn('node', [path.join(__dirname, 'serve-out.js'), path.join(__dirname, '..', 'out'), String(PORT)], {
+      stdio: 'pipe',
+    });
+    for (let i = 0; i < 30; i++) {
+      await new Promise((r) => setTimeout(r, 200));
+      if (await isServerRunning()) break;
+    }
+  }
+
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
   const routes = ['/', '/results', '/program-studi'];
   let totalChecks = 0;
@@ -106,10 +136,10 @@ async function runNavbarTests() {
           const brandText = document.querySelector('[data-testid="navbar-brand-text"]');
           if (!brandText) return { error: 'No brandText' };
 
-          // Injected ~22 char name in mobile stack: "UNLOCK" + "THE UNSEEN 2027"
+          // Injected ~22 char name in mobile stack: "SEEK" + "THE UNSEEN 2027"
           const mobileSpans = brandText.querySelectorAll('.navbar-brand-mobile span');
           if (mobileSpans.length >= 2) {
-            mobileSpans[0].textContent = 'UNLOCK';
+            mobileSpans[0].textContent = 'SEEK';
             mobileSpans[1].textContent = 'THE UNSEEN 2027';
           }
 
@@ -145,6 +175,9 @@ async function runNavbarTests() {
     }
   } finally {
     await browser.close();
+    if (serverProcess) {
+      serverProcess.kill();
+    }
   }
 }
 

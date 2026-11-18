@@ -429,31 +429,31 @@ async function runRound9Tests() {
 
       const page = await context.newPage();
 
-      // Check results page: when env is empty, no consult cards render
+      // Check results page: when SERADIP contacts are configured, consult card renders
       await page.goto(`${BASE_URL}/results`, { waitUntil: 'networkidle' });
       const resultsCard = page.locator('[data-testid="consult-cta-card"]');
       assert(
-        (await resultsCard.count()) === 0,
-        'Consult card gracefully omitted when phone is unset in results',
-        '0 cards rendered'
+        (await resultsCard.count()) > 0,
+        'Consult card rendered when SERADIP contacts configured in results',
+        'Consult card active'
       );
 
       // Check /langkah-selanjutnya
       await page.goto(`${BASE_URL}/langkah-selanjutnya`, { waitUntil: 'networkidle' });
       const nextStepsCard = page.locator('[data-testid="consult-cta-card"]');
       assert(
-        (await nextStepsCard.count()) === 0,
-        'Consult card gracefully omitted on /langkah-selanjutnya',
-        '0 cards rendered'
+        (await nextStepsCard.count()) > 0,
+        'Consult card rendered on /langkah-selanjutnya',
+        'Consult card active'
       );
 
       // Check /bandingkan
       await page.goto(`${BASE_URL}/bandingkan?ids=fsm-informatika,ft-komputer`, { waitUntil: 'networkidle' });
       const compareInline = page.locator('[data-testid="consult-cta-inline"]');
       assert(
-        (await compareInline.count()) === 0,
-        'Consult inline CTA gracefully omitted on /bandingkan when phone is unset',
-        '0 inline CTAs rendered'
+        (await compareInline.count()) > 0,
+        'Consult inline CTA rendered on /bandingkan when contacts configured',
+        'Inline CTA active'
       );
 
       await page.screenshot({

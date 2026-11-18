@@ -2,14 +2,21 @@
 const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
+const http = require('http');
+const { spawn } = require('child_process');
 const { PDFDocument } = require('pdf-lib');
 
-const BASE_URL = process.env.BASE_URL || 'http://localhost:3222';
+const PORT = 3222;
+const BASE_URL = process.env.BASE_URL || `http://localhost:${PORT}`;
 const ARTIFACTS_DIR = path.join(__dirname, '..', 'test-artifacts');
+const ROUND12_DIR = path.join(ARTIFACTS_DIR, 'round12');
 
-// Ensure artifacts dir exists
+// Ensure artifacts dirs exist
 if (!fs.existsSync(ARTIFACTS_DIR)) {
   fs.mkdirSync(ARTIFACTS_DIR, { recursive: true });
+}
+if (!fs.existsSync(ROUND12_DIR)) {
+  fs.mkdirSync(ROUND12_DIR, { recursive: true });
 }
 
 // Deterministic answers for 36 questions
@@ -28,11 +35,56 @@ const PSDKU_PRODI_NAMES = [
   'PSDKU',
 ];
 
-async function runRound7Verification() {
+function isServerRunning() {
+  return new Promise((resolve) => {
+    const req = http.request(
+      {
+        host: 'localhost',
+        port: PORT,
+        path: '/',
+        method: 'HEAD',
+        timeout: 1000,
+      },
+      (res) => resolve(res.statusCode >= 200 && res.statusCode < 500)
+    );
+    req.on('error', () => resolve(false));
+    req.on('timeout', () => {
+      req.destroy();
+      resolve(false);
+    });
+    req.end();
+  });
+}
+
+// Read PNG dimensions from PNG header (IHDR chunk: bytes 16..24)
+function getPngDimensions(filePath) {
+  const buf = fs.readFileSync(filePath);
+  if (buf.length < 24 || buf.toString('ascii', 1, 4) !== 'PNG') {
+    throw new Error(`File is not a valid PNG: ${filePath}`);
+  }
+  const width = buf.readUInt32BE(16);
+  const height = buf.readUInt32BE(20);
+  return { width, height };
+}
+
+async function runExportVerification() {
   console.log('==================================================================');
-  console.log('🚀 DEFINE YOUR NEXT MOVE — ROUND 7 EXPORT VERIFICATION (PLAYWRIGHT)');
+  console.log('🚀 SEEK THE UNSEEN — ROUND 12 EXPORT & PDF VERIFICATION (PLAYWRIGHT)');
   console.log('   Target URL:', BASE_URL);
   console.log('==================================================================\n');
+
+  let serverProcess = null;
+  const running = await isServerRunning();
+  if (!running) {
+    console.log(`[INFO] Starting serve-out.js on port ${PORT}...`);
+    serverProcess = spawn('node', [path.join(__dirname, 'serve-out.js'), path.join(__dirname, '..', 'out'), String(PORT)], {
+      stdio: 'pipe',
+    });
+    for (let i = 0; i < 30; i++) {
+      await new Promise((r) => setTimeout(r, 200));
+      if (await isServerRunning()) break;
+    }
+  }
 
   const browser = await chromium.launch({
     channel: 'chrome',
@@ -90,7 +142,7 @@ async function runRound7Verification() {
     await mobileCtx.close();
 
     // -------------------------------------------------------------------------
-    // TEST 2: Desktop (1440x900) — Shareable Card Story & Square formats
+    // TEST 2: Desktop (1440x900) — Shareable Card Story, Square & Landscape formats
     // -------------------------------------------------------------------------
     console.log('\n[TEST 2] Desktop Viewport (1440x900) — Canvas Card Formats & Download...');
     const desktopCtx = await browser.newContext({
@@ -135,12 +187,15 @@ async function runRound7Verification() {
     await downloadBtn.click();
     const downloadStory = await downloadPromiseStory;
     const storyCardPath = path.join(ARTIFACTS_DIR, 'round7-card-story.png');
+    const storyCardRound12 = path.join(ROUND12_DIR, 'round12-card-story.png');
     await downloadStory.saveAs(storyCardPath);
+    fs.copyFileSync(storyCardPath, storyCardRound12);
 
     const storyStats = fs.statSync(storyCardPath);
-    console.log(`  ✓ Story card downloaded: ${storyStats.size} bytes saved to ${storyCardPath}`);
-    if (storyStats.size === 0) {
-      throw new Error('Story card file is 0 bytes');
+    const storyDim = getPngDimensions(storyCardPath);
+    console.log(`  ✓ Story card downloaded: ${storyStats.size} bytes (${storyDim.width}x${storyDim.height})`);
+    if (storyDim.width !== 1080 || storyDim.height !== 1920) {
+      throw new Error(`Invalid Story dimensions: expected 1080x1920, got ${storyDim.width}x${storyDim.height}`);
     }
 
     // 2. Switch to Square format (1080x1080)
@@ -156,12 +211,15 @@ async function runRound7Verification() {
     await downloadBtn.click();
     const downloadSquare = await downloadPromiseSquare;
     const squareCardPath = path.join(ARTIFACTS_DIR, 'round7-card-square.png');
+    const squareCardRound12 = path.join(ROUND12_DIR, 'round12-card-square.png');
     await downloadSquare.saveAs(squareCardPath);
+    fs.copyFileSync(squareCardPath, squareCardRound12);
 
     const squareStats = fs.statSync(squareCardPath);
-    console.log(`  ✓ Square card downloaded: ${squareStats.size} bytes saved to ${squareCardPath}`);
-    if (squareStats.size === 0) {
-      throw new Error('Square card file is 0 bytes');
+    const squareDim = getPngDimensions(squareCardPath);
+    console.log(`  ✓ Square card downloaded: ${squareStats.size} bytes (${squareDim.width}x${squareDim.height})`);
+    if (squareDim.width !== 1080 || squareDim.height !== 1080) {
+      throw new Error(`Invalid Square dimensions: expected 1080x1080, got ${squareDim.width}x${squareDim.height}`);
     }
 
     // 3. Switch to Landscape format (1920x1080)
@@ -177,12 +235,15 @@ async function runRound7Verification() {
     await downloadBtn.click();
     const downloadLandscape = await downloadPromiseLandscape;
     const landscapeCardPath = path.join(ARTIFACTS_DIR, 'round11-card-landscape.png');
+    const landscapeCardRound12 = path.join(ROUND12_DIR, 'round12-card-landscape.png');
     await downloadLandscape.saveAs(landscapeCardPath);
+    fs.copyFileSync(landscapeCardPath, landscapeCardRound12);
 
     const landscapeStats = fs.statSync(landscapeCardPath);
-    console.log(`  ✓ Landscape card downloaded: ${landscapeStats.size} bytes saved to ${landscapeCardPath}`);
-    if (landscapeStats.size === 0) {
-      throw new Error('Landscape card file is 0 bytes');
+    const landscapeDim = getPngDimensions(landscapeCardPath);
+    console.log(`  ✓ Landscape card downloaded: ${landscapeStats.size} bytes (${landscapeDim.width}x${landscapeDim.height})`);
+    if (landscapeDim.width !== 1920 || landscapeDim.height !== 1080) {
+      throw new Error(`Invalid Landscape dimensions: expected 1920x1080, got ${landscapeDim.width}x${landscapeDim.height}`);
     }
 
     // Close modal
@@ -205,8 +266,16 @@ async function runRound7Verification() {
     const pdfDownloadPromise = desktopPage.waitForEvent('download', { timeout: 15000 });
     await pdfBtn.click();
     const pdfDownload = await pdfDownloadPromise;
+    const suggestedFilename = pdfDownload.suggestedFilename();
+    console.log(`  ✓ Download suggested filename: "${suggestedFilename}"`);
+    if (!/^hasil-seek-\d{4}-\d{2}-\d{2}\.pdf$/.test(suggestedFilename)) {
+      throw new Error(`Suggested filename must follow 'hasil-seek-YYYY-MM-DD.pdf', got "${suggestedFilename}"`);
+    }
+
     const pdfFilePath = path.join(ARTIFACTS_DIR, 'hasil-undip-matcher.pdf');
+    const pdfRound12Path = path.join(ROUND12_DIR, 'round12-hasil-seek.pdf');
     await pdfDownload.saveAs(pdfFilePath);
+    fs.copyFileSync(pdfFilePath, pdfRound12Path);
 
     const pdfStats = fs.statSync(pdfFilePath);
     console.log(`  ✓ PDF downloaded: ${pdfStats.size} bytes saved to ${pdfFilePath}`);
@@ -275,27 +344,39 @@ async function runRound7Verification() {
     }
     console.log('  ✓ 100% PSDKU Free: 0 PSDKU programs found in PDF document');
 
-    // Assert Top Ranked Program exists in PDF text
-    console.log('  Checking that ranked programs appear in PDF text...');
-    const requiredSections = [
+    // Assert absence of old brand string "Unlock The Unseen"
+    if (/unlock\s+the\s+unseen/i.test(pdfData.aggregatedText)) {
+      throw new Error('Leakage detected! PDF content contains old branding "Unlock The Unseen"');
+    }
+    console.log('  ✓ Clean Branding: 0 occurrences of "Unlock The Unseen" in PDF');
+
+    // Assert required sections and new brand presence
+    console.log('  Checking that required sections & Seek The Unseen branding appear in PDF text...');
+    const requiredStrings = [
       'Peringkat Program Studi',
       'Peringkat Fakultas',
-      'Profil Minat',
+      'PROFIL MINAT',
       'Roadshow Sedulur Serang Diponegoro 2027',
+      'SEEK THE UNSEEN',
+      'Kak Dian',
+      'Kak Cindy',
     ];
-    for (const sec of requiredSections) {
-      if (!pdfData.aggregatedText.includes(sec)) {
-        throw new Error(`PDF missing expected section header: "${sec}"`);
+    for (const str of requiredStrings) {
+      if (!pdfData.aggregatedText.includes(str)) {
+        throw new Error(`PDF missing expected content: "${str}"`);
       }
     }
-    console.log('  ✓ All required sections (Program Studi, Fakultas, Profil, Roadshow) verified in PDF');
+    console.log('  ✓ All required sections (Program Studi, Fakultas, Profil, Roadshow, Seek The Unseen, SERADIP Contacts) verified in PDF');
 
-    // Save rendered pages as artifacts
+    // Save rendered pages as artifacts in both directories
     for (const rp of pdfData.renderedPages) {
-      const pagePngPath = path.join(ARTIFACTS_DIR, `round7-pdf-page-${rp.pageNumber}.png`);
+      const pagePngLegacy = path.join(ARTIFACTS_DIR, `round7-pdf-page-${rp.pageNumber}.png`);
+      const pagePngRound12 = path.join(ROUND12_DIR, `round12-pdf-page-${rp.pageNumber}.png`);
       const base64Data = rp.dataUrl.replace(/^data:image\/png;base64,/, '');
-      fs.writeFileSync(pagePngPath, Buffer.from(base64Data, 'base64'));
-      console.log(`  ✓ Rendered PDF page ${rp.pageNumber} saved to ${pagePngPath}`);
+      const buf = Buffer.from(base64Data, 'base64');
+      fs.writeFileSync(pagePngLegacy, buf);
+      fs.writeFileSync(pagePngRound12, buf);
+      console.log(`  ✓ Rendered PDF page ${rp.pageNumber} saved (${buf.length} bytes)`);
     }
 
     // -------------------------------------------------------------------------
@@ -313,14 +394,17 @@ async function runRound7Verification() {
 
     await desktopCtx.close();
     console.log('\n==================================================================');
-    console.log('🎉 ALL ROUND 7 EXPORT VERIFICATION TESTS PASSED SUCCESSFULLY!');
+    console.log('🎉 ALL ROUND 12 EXPORT & PDF VERIFICATION TESTS PASSED SUCCESSFULLY!');
     console.log('==================================================================\n');
   } finally {
     await browser.close();
+    if (serverProcess) {
+      serverProcess.kill();
+    }
   }
 }
 
-runRound7Verification().catch((err) => {
+runExportVerification().catch((err) => {
   console.error('\n❌ VERIFICATION TEST FAILED:', err);
   process.exit(1);
 });
