@@ -1,8 +1,13 @@
 /**
- * Canvas 2D Shareable Result Card Generator — Round 11 Redesign
+ * Canvas 2D Shareable Result Card Generator — Round 12 Redesign
  *
- * Concept: GAME STAGE CLEAR — UNLOCK YOUR POTENTIAL
+ * Concept: SEEK THE UNSEEN — STAGE CLEAR
  * Retro 16-bit victory screen identity, offline-ready, 100% on-device generation.
+ * Integrates 4 official visual identities:
+ * 1. Roadshow 2027 (Primary Brand / Event Identity)
+ * 2. SERADIP (Sedulur Serang Diponegoro)
+ * 3. Gema Saujana (Partner)
+ * 4. UNDIP (Universitas Diponegoro)
  *
  * Supported Formats:
  * - Story: 1080 x 1920 (9:16)
@@ -17,7 +22,8 @@
 
 import { APP_NAME, APP_NAME_SHORT, TAGLINE, EVENT_NAME, SITE_URL, SHORT_URL } from '@/config/brand';
 import { INSTAGRAM } from '@/config/contact';
-import { getInterestTitle } from '@/lib/interestTitle';
+import { getInterestTitle, InterestTitleResult } from '@/lib/interestTitle';
+import { getFacultyColor, formatScoreIndonesian } from '@/lib/exportData';
 import QRCode from 'qrcode';
 
 export type CardFormat = 'story' | 'square' | 'landscape';
@@ -31,6 +37,7 @@ export interface CardProgramItem {
   score: number;
   tier: string;
   primaryReason?: string;
+  facultyId?: string;
 }
 
 export interface CardData {
@@ -98,77 +105,130 @@ export const THEMES: Record<CardTheme, ThemePalette> = {
     name: 'Malam (Midnight)',
     bgStops: [
       [0, '#020617'],
-      [0.25, '#0B132B'],
-      [0.5, '#1C2541'],
-      [0.75, '#1E3A8A'],
-      [0.9, '#1E293B'],
-      [1, '#050B18'],
+      [0.25, '#0B1528'],
+      [0.55, '#111E38'],
+      [0.75, '#1E293B'],
+      [0.9, '#0F172A'],
+      [1, '#020617'],
     ],
     outerBorder: '#1E3A8A',
     innerBorder: '#38BDF8',
     cornerSquare: '#BAE6FD',
     horizonColors: ['#0C1938', '#1E3A8A', '#2563EB', '#38BDF8', '#7DD3FC'],
-    ribbonBg: '#0284C7',
-    ribbonBorder: '#38BDF8',
+    ribbonBg: '#38BDF8',
+    ribbonBorder: '#BAE6FD',
     ribbonText: '#020617',
     cardBg1: '#0F172A',
-    cardBg2: '#0B1329',
+    cardBg2: '#0B1220',
     cardBorder1: '#38BDF8',
     cardBorder2: '#1E3A8A',
-    goldMedal: '#F59E0B',
-    silverMedal: '#93C5FD',
-    bronzeMedal: '#64748B',
-    accentText: '#7DD3FC',
+    goldMedal: '#FACC15',
+    silverMedal: '#E2E8F0',
+    bronzeMedal: '#FB923C',
+    accentText: '#BAE6FD',
     starColor: '#BAE6FD',
   },
   fajar: {
     id: 'fajar',
-    name: 'Fajar (Dawn Aura)',
+    name: 'Fajar (Dawn)',
     bgStops: [
-      [0, '#1A0C1E'],
-      [0.25, '#2E1038'],
-      [0.5, '#4A154B'],
-      [0.72, '#7C2D55'],
-      [0.88, '#B45309'],
-      [1, '#190E08'],
+      [0, '#1A0B1A'],
+      [0.28, '#2E082E'],
+      [0.52, '#581145'],
+      [0.72, '#831843'],
+      [0.88, '#9D174D'],
+      [1, '#1A0B1A'],
     ],
     outerBorder: '#831843',
     innerBorder: '#F472B6',
-    cornerSquare: '#FCE7F3',
+    cornerSquare: '#FDF2F8',
     horizonColors: ['#4A154B', '#701A75', '#9D174D', '#C026D3', '#F472B6'],
-    ribbonBg: '#DB2777',
-    ribbonBorder: '#F472B6',
-    ribbonText: '#1A0C1E',
-    cardBg1: '#28102A',
-    cardBg2: '#1E0A20',
+    ribbonBg: '#F472B6',
+    ribbonBorder: '#FDF2F8',
+    ribbonText: '#2E082E',
+    cardBg1: '#260B24',
+    cardBg2: '#1F071D',
     cardBorder1: '#F472B6',
     cardBorder2: '#831843',
     goldMedal: '#F59E0B',
-    silverMedal: '#F472B6',
-    bronzeMedal: '#EA580C',
-    accentText: '#FCE7F3',
+    silverMedal: '#F1F5F9',
+    bronzeMedal: '#E11D48',
+    accentText: '#FDE68A',
     starColor: '#FDE68A',
   },
 };
 
+// Image element cache to avoid re-fetching / re-decoding across redraws
+const imageCache = new Map<string, HTMLImageElement>();
+
 /**
- * Ensures pixel and sans fonts are fully loaded before Canvas 2D drawing.
+ * Loads and decodes an image element asynchronously with Image.decode().
+ */
+export async function getDecodedImage(src: string): Promise<HTMLImageElement | null> {
+  if (typeof window === 'undefined' || typeof Image === 'undefined') return null;
+  if (imageCache.has(src)) return imageCache.get(src)!;
+
+  try {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    const loadPromise = new Promise<HTMLImageElement>((resolve, reject) => {
+      img.onload = async () => {
+        try {
+          if ('decode' in img) {
+            await img.decode();
+          }
+          resolve(img);
+        } catch {
+          resolve(img);
+        }
+      };
+      img.onerror = () => reject(new Error(`Failed to load image from: ${src}`));
+    });
+    img.src = src;
+    const loaded = await loadPromise;
+    imageCache.set(src, loaded);
+    return loaded;
+  } catch (err) {
+    console.warn(`[canvasCardGenerator] Could not load logo image ${src}:`, err);
+    return null;
+  }
+}
+
+/**
+ * Ensures pixel and sans fonts are fully loaded and validated before drawing.
  */
 export async function ensureFontsLoaded(): Promise<void> {
-  if (typeof document === 'undefined') return;
+  if (typeof document === 'undefined' || !document.fonts) return;
+
   try {
     await document.fonts.ready;
-    await Promise.allSettled([
-      document.fonts.load('16px "Press Start 2P"'),
-      document.fonts.load('24px "Press Start 2P"'),
-      document.fonts.load('32px "Press Start 2P"'),
-      document.fonts.load('16px "Silkscreen"'),
-      document.fonts.load('24px "Silkscreen"'),
-      document.fonts.load('bold 24px "Geist Sans"'),
-      document.fonts.load('20px "Geist Sans"'),
-    ]);
+    const fontSpecs = [
+      '16px "Press Start 2P"',
+      '24px "Press Start 2P"',
+      '32px "Press Start 2P"',
+      '16px "Silkscreen"',
+      'bold 24px "Geist Sans"',
+      '20px "Geist Sans"',
+      'bold 18px "Geist Mono"',
+    ];
+
+    await Promise.all(
+      fontSpecs.map((spec) =>
+        document.fonts.load(spec).catch((err) => {
+          console.warn(`Font load spec ${spec} failed:`, err);
+        })
+      )
+    );
+
+    // Validate with document.fonts.check()
+    const criticalChecks = ['16px "Press Start 2P"', '20px "Geist Sans"'];
+    for (const spec of criticalChecks) {
+      if (!document.fonts.check(spec)) {
+        console.warn(`[canvasCardGenerator] Font "${spec}" not yet validated by document.fonts.check.`);
+      }
+    }
   } catch (err) {
-    console.warn('Font loading check encountered an issue, proceeding with system fallbacks:', err);
+    console.warn('[canvasCardGenerator] Font loading encountered an issue:', err);
   }
 }
 
@@ -255,47 +315,54 @@ function drawDitherHorizon(ctx: CanvasRenderingContext2D, y: number, width: numb
 }
 
 /**
- * Draws deterministic stars in the sky.
+ * Draws pixel stars across the background.
  */
 function drawStars(ctx: CanvasRenderingContext2D, width: number, height: number, count: number, starColor: string) {
   ctx.fillStyle = starColor;
-  let seed = 42;
-  const pseudoRandom = () => {
-    seed = (seed * 9301 + 49297) % 233280;
-    return seed / 233280;
-  };
-
+  // Deterministic pseudo-random star pattern
   for (let i = 0; i < count; i++) {
-    const x = pseudoRandom() * width;
-    const y = pseudoRandom() * (height * 0.45);
-    const size = pseudoRandom() > 0.7 ? 6 : 4;
-    ctx.globalAlpha = 0.4 + pseudoRandom() * 0.6;
-    ctx.fillRect(Math.floor(x), Math.floor(y), size, size);
+    const x = Math.floor(Math.sin(i * 997 + 13) * 10000) % width;
+    const y = Math.floor(Math.cos(i * 613 + 47) * 10000) % (height * 0.75);
+    const positiveX = Math.abs(x);
+    const positiveY = Math.abs(y);
+    const size = (i % 3 === 0) ? 4 : 2;
+
+    ctx.fillRect(positiveX, positiveY, size, size);
+    if (i % 7 === 0) {
+      ctx.fillRect(positiveX - 2, positiveY, 6, 2);
+      ctx.fillRect(positiveX, positiveY - 2, 2, 6);
+    }
   }
-  ctx.globalAlpha = 1.0;
 }
 
 /**
- * Draws double pixel border around the canvas.
+ * Draws the retro 16-bit double pixel border with corner blocks.
  */
-function drawPixelFrame(ctx: CanvasRenderingContext2D, width: number, height: number, theme: ThemePalette) {
-  // Outer frame
+function drawPixelFrame(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  theme: ThemePalette
+) {
+  const margin = 24;
+
+  // Outer border
   ctx.strokeStyle = theme.outerBorder;
-  ctx.lineWidth = 14;
-  ctx.strokeRect(7, 7, width - 14, height - 14);
+  ctx.lineWidth = 8;
+  ctx.strokeRect(margin, margin, width - margin * 2, height - margin * 2);
 
-  // Inner frame
+  // Inner border
   ctx.strokeStyle = theme.innerBorder;
-  ctx.lineWidth = 6;
-  ctx.strokeRect(18, 18, width - 36, height - 36);
+  ctx.lineWidth = 3;
+  ctx.strokeRect(margin + 8, margin + 8, width - (margin + 8) * 2, height - (margin + 8) * 2);
 
-  // Corner decorative pixel squares
+  // Corner decorative blocks (16x16)
   ctx.fillStyle = theme.cornerSquare;
   const corners = [
-    [10, 10],
-    [width - 26, 10],
-    [10, height - 26],
-    [width - 26, height - 26],
+    [margin + 4, margin + 4],
+    [width - margin - 20, margin + 4],
+    [margin + 4, height - margin - 20],
+    [width - margin - 20, height - margin - 20],
   ];
   corners.forEach(([x, y]) => {
     ctx.fillRect(x, y, 16, 16);
@@ -303,7 +370,7 @@ function drawPixelFrame(ctx: CanvasRenderingContext2D, width: number, height: nu
 }
 
 /**
- * Draws an offline, zero-network QR code onto the canvas.
+ * Draws an offline QR code onto the canvas.
  */
 function drawQrCode(
   ctx: CanvasRenderingContext2D,
@@ -322,7 +389,7 @@ function drawQrCode(
     const startX = x + Math.floor((size - actualSize) / 2);
     const startY = y + Math.floor((size - actualSize) / 2);
 
-    // Padding background
+    // Padding background with quiet zone
     ctx.fillStyle = bgColor;
     ctx.fillRect(startX - 6, startY - 6, actualSize + 12, actualSize + 12);
 
@@ -336,7 +403,7 @@ function drawQrCode(
       }
     }
   } catch (err) {
-    console.warn('QR code generation failed, drawing placeholder:', err);
+    console.warn('[canvasCardGenerator] QR generation failed, drawing placeholder:', err);
     ctx.fillStyle = bgColor;
     ctx.fillRect(x, y, size, size);
     ctx.fillStyle = fgColor;
@@ -346,10 +413,41 @@ function drawQrCode(
 }
 
 /**
- * Format score with decimal comma (Indonesian standard: 89,4%)
+ * Helper to draw a logo with preserved aspect ratio inside a bounding box.
  */
-function formatScoreIndonesian(score: number): string {
-  return `${score.toFixed(1).replace('.', ',')}%`;
+function drawLogoBox(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement | null,
+  fallbackText: string,
+  x: number,
+  y: number,
+  maxW: number,
+  maxH: number,
+  accentColor: string
+) {
+  if (img && img.width > 0 && img.height > 0) {
+    const aspect = img.width / img.height;
+    let drawW = maxW;
+    let drawH = maxW / aspect;
+    if (drawH > maxH) {
+      drawH = maxH;
+      drawW = maxH * aspect;
+    }
+    const drawX = x + (maxW - drawW) / 2;
+    const drawY = y + (maxH - drawH) / 2;
+    ctx.drawImage(img, drawX, drawY, drawW, drawH);
+  } else {
+    // Elegant fallback pixel badge
+    ctx.fillStyle = '#2A160E';
+    ctx.fillRect(x, y, maxW, maxH);
+    ctx.strokeStyle = accentColor;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x, y, maxW, maxH);
+    ctx.fillStyle = accentColor;
+    ctx.textAlign = 'center';
+    ctx.font = '8px "Press Start 2P", monospace';
+    ctx.fillText(fallbackText, x + maxW / 2, y + maxH / 2 + 3);
+  }
 }
 
 /**
@@ -384,6 +482,14 @@ export async function renderResultCard(
 
   ctx.imageSmoothingEnabled = true;
 
+  // Pre-load all 4 official logos
+  const [roadshowImg, seradipImg, gemaImg, undipImg] = await Promise.all([
+    getDecodedImage('/logos/roadshow.png'),
+    getDecodedImage('/logos/seradip.png'),
+    getDecodedImage('/logos/gema-saujana.png'),
+    getDecodedImage('/logos/undip.png'),
+  ]);
+
   // 1. BACKGROUND GRADIENT
   const bgGradient = ctx.createLinearGradient(0, 0, 0, height);
   for (const [stop, color] of theme.bgStops) {
@@ -393,42 +499,60 @@ export async function renderResultCard(
   ctx.fillRect(0, 0, width, height);
 
   // 2. STARS & DITHER HORIZON
-  const starCount = format === 'landscape' ? 65 : format === 'story' ? 50 : 30;
+  const starCount = format === 'landscape' ? 65 : format === 'story' ? 50 : 35;
   drawStars(ctx, width, height, starCount, theme.starColor);
-  const horizonY = format === 'story' ? height * 0.78 : height * 0.74;
+
+  // Position dither horizon safely
+  let horizonY = height * 0.78;
+  if (format === 'square') {
+    horizonY = 820; // Safe under card 3 (card 3 ends at ~690px)
+  } else if (format === 'landscape') {
+    horizonY = height * 0.72;
+  }
   drawDitherHorizon(ctx, horizonY, width, theme.horizonColors);
 
   // 3. PIXEL FRAME
   drawPixelFrame(ctx, width, height, theme);
 
   // Derive interest title from RIASEC traits
-  const interestTitle = getInterestTitle(data.topRiasec);
+  const interestTitle: InterestTitleResult = getInterestTitle(data.topRiasec);
   const headline = data.nickname && data.nickname.trim().length > 0
     ? `Hasil eksplorasi ${data.nickname.trim()}`
     : 'Hasil eksplorasimu!';
 
   const programs = (data.topPrograms || []).slice(0, 3);
-  const padX = format === 'landscape' ? 64 : 64;
+  const padX = format === 'landscape' ? 64 : format === 'square' ? 48 : 60;
+  const contentW = width - padX * 2;
 
   // =========================================================================
-  // FORMAT A: STORY (1080 x 1920)
+  // FORMAT A: STORY (1080 x 1920) — 9:16
   // =========================================================================
   if (format === 'story') {
-    let cursorY = 90;
+    let cursorY = 65;
 
-    // Header strip
+    // 1. Header with 4 Official Logos Row
+    const logoBarY = cursorY;
+    const logoBarH = 56;
+
+    // Roadshow Primary Logo on center-left
+    drawLogoBox(ctx, roadshowImg, 'ROADSHOW', padX, logoBarY, 56, logoBarH, theme.accentText);
+
+    // Supporting logos on right: UNDIP, SERADIP, Gema Saujana
+    const rightLogosX = padX + contentW - (44 * 3 + 16 * 2);
+    drawLogoBox(ctx, undipImg, 'UNDIP', rightLogosX, logoBarY + 6, 44, 44, theme.accentText);
+    drawLogoBox(ctx, seradipImg, 'SERADIP', rightLogosX + 44 + 16, logoBarY + 6, 44, 44, theme.accentText);
+    drawLogoBox(ctx, gemaImg, 'GEMA', rightLogosX + (44 + 16) * 2, logoBarY + 6, 44, 44, theme.accentText);
+
+    cursorY += logoBarH + 24;
+
+    // 2. Event Header
     ctx.textAlign = 'center';
     ctx.fillStyle = theme.accentText;
-    ctx.font = '15px "Press Start 2P", monospace';
-    ctx.fillText('UNIVERSITAS DIPONEGORO', width / 2, cursorY);
-    cursorY += 32;
-
-    ctx.fillStyle = '#CBD5E1';
     ctx.font = '13px "Press Start 2P", monospace';
-    ctx.fillText(EVENT_NAME.toUpperCase(), width / 2, cursorY);
-    cursorY += 50;
+    ctx.fillText('UNIVERSITAS DIPONEGORO • ROADSHOW SERADIP 2027', width / 2, cursorY);
+    cursorY += 36;
 
-    // STAGE CLEAR Ribbon
+    // 3. STAGE CLEAR Ribbon
     const ribbonW = 560;
     const ribbonH = 46;
     const ribbonX = (width - ribbonW) / 2;
@@ -441,23 +565,22 @@ export async function renderResultCard(
     ctx.fillStyle = theme.ribbonText;
     ctx.font = '16px "Press Start 2P", monospace';
     ctx.fillText('★ STAGE CLEAR ★', width / 2, cursorY - 3);
-    cursorY += 46;
+    cursorY += 48;
 
-    // App Name Large
+    // 4. Main Title: SEEK THE UNSEEN
     ctx.fillStyle = '#FFFFFF';
     ctx.font = '34px "Press Start 2P", monospace';
     ctx.fillText(APP_NAME.toUpperCase(), width / 2, cursorY);
     cursorY += 40;
 
-    // Tagline
+    // 5. Tagline
     ctx.font = '22px "Geist Sans", sans-serif';
     ctx.fillStyle = theme.accentText;
     ctx.fillText(`“${TAGLINE}”`, width / 2, cursorY);
     cursorY += 48;
 
-    // Personal Headline & Interest Title Card
-    const titleBoxH = 120;
-    const contentW = width - padX * 2;
+    // 6. Candidate & Dominant Interest Title Box
+    const titleBoxH = 135;
     ctx.fillStyle = theme.cardBg1;
     ctx.fillRect(padX, cursorY, contentW, titleBoxH);
     ctx.strokeStyle = theme.cardBorder2;
@@ -473,27 +596,26 @@ export async function renderResultCard(
     ctx.font = 'bold 26px "Geist Sans", sans-serif';
     ctx.fillText(`Julukan Minat: ${interestTitle.title} (${interestTitle.subtitle})`, padX + 24, cursorY + 76);
 
-    // Interest Chips inside Title Box
-    const chipText = `Minat: ${data.riasecCode || 'R/I/A'} • ${data.topDomainLabel || 'Bidang Terunggul'}`;
+    const chipText = `Tipe Minat: ${data.riasecCode || 'R / I / A'} • Bidang: ${data.topDomainLabel || 'Bidang Terunggul'}`;
     ctx.fillStyle = theme.accentText;
     ctx.font = '16px "Geist Sans", sans-serif';
-    ctx.fillText(chipText, padX + 24, cursorY + 104);
+    ctx.fillText(chipText, padX + 24, cursorY + 110);
 
-    cursorY += titleBoxH + 40;
+    cursorY += titleBoxH + 34;
 
-    // SECTION HEADER: 3 PROGRAM STUDI PALING SELARAS
+    // 7. Section Header
     ctx.textAlign = 'left';
-    ctx.font = '16px "Press Start 2P", monospace';
+    ctx.font = '15px "Press Start 2P", monospace';
     ctx.fillStyle = theme.accentText;
     ctx.fillText('▶ 3 PROGRAM STUDI PALING SELARAS', padX, cursorY);
-    cursorY += 32;
+    cursorY += 28;
 
-    // PODIUM CARDS: Rank #1 (Largest), Rank #2, Rank #3
-    const cardHeights = [280, 220, 220];
+    // 8. Top 3 Podium Cards
+    const cardHeights = [275, 215, 215];
 
     for (let i = 0; i < programs.length; i++) {
       const prog = programs[i];
-      const cardH = cardHeights[i] || 220;
+      const cardH = cardHeights[i] || 215;
       const isFirst = i === 0;
 
       ctx.fillStyle = isFirst ? theme.cardBg1 : theme.cardBg2;
@@ -502,11 +624,16 @@ export async function renderResultCard(
       ctx.lineWidth = isFirst ? 4 : 2;
       ctx.strokeRect(padX, cursorY, contentW, cardH);
 
-      // Medal / Rank Box
+      // Left faculty color indicator strip
+      const facColor = prog.facultyId ? getFacultyColor(prog.facultyId) : theme.accentText;
+      ctx.fillStyle = facColor;
+      ctx.fillRect(padX, cursorY, 8, cardH);
+
+      // Medal Box
       const medalW = isFirst ? 80 : 66;
       const medalH = isFirst ? 80 : 66;
       const medalX = padX + 24;
-      const medalY = cursorY + 24;
+      const medalY = cursorY + 22;
 
       const medalColor = i === 0 ? theme.goldMedal : i === 1 ? theme.silverMedal : theme.bronzeMedal;
       ctx.fillStyle = medalColor;
@@ -520,9 +647,9 @@ export async function renderResultCard(
       ctx.font = isFirst ? '32px "Press Start 2P", monospace' : '24px "Press Start 2P", monospace';
       ctx.fillText(`#${prog.rank}`, medalX + medalW / 2, medalY + (isFirst ? 54 : 44));
 
-      // Program text area
-      const textX = medalX + medalW + 28;
-      const maxTextW = contentW - medalW - 220;
+      // Program Text Area
+      const textX = medalX + medalW + 24;
+      const maxTextW = contentW - medalW - 240;
 
       ctx.textAlign = 'left';
       ctx.fillStyle = '#FFFFFF';
@@ -532,13 +659,13 @@ export async function renderResultCard(
         prog.name,
         maxTextW,
         2,
-        isFirst ? 30 : 24,
-        20,
+        isFirst ? 28 : 23,
+        18,
         '"Geist Sans", sans-serif',
         'bold'
       );
 
-      let lineY = cursorY + (isFirst ? 42 : 36);
+      let lineY = cursorY + (isFirst ? 40 : 34);
       progLines.forEach((l) => {
         ctx.font = `bold ${fontSize}px "Geist Sans", sans-serif`;
         ctx.fillText(l, textX, lineY);
@@ -546,39 +673,39 @@ export async function renderResultCard(
       });
 
       ctx.fillStyle = theme.accentText;
-      ctx.font = '18px "Geist Sans", sans-serif';
+      ctx.font = '17px "Geist Sans", sans-serif';
       ctx.fillText(`${prog.facultyName} • Jenjang ${prog.degreeLevel}`, textX, lineY + 6);
 
-      // Score on Right
+      // Right Tier & Score
       const rightX = padX + contentW - 24;
       ctx.textAlign = 'right';
 
       ctx.fillStyle = prog.tier === 'S' ? '#10B981' : prog.tier === 'A' ? '#F59E0B' : '#93C5FD';
       ctx.font = '15px "Press Start 2P", monospace';
-      ctx.fillText(`TIER ${prog.tier}`, rightX, cursorY + 44);
+      ctx.fillText(`TIER ${prog.tier}`, rightX, cursorY + 42);
 
       ctx.fillStyle = theme.accentText;
-      ctx.font = '32px "Press Start 2P", monospace';
-      ctx.fillText(formatScoreIndonesian(prog.score), rightX, cursorY + 90);
+      ctx.font = '30px "Press Start 2P", monospace';
+      ctx.fillText(formatScoreIndonesian(prog.score), rightX, cursorY + 86);
 
-      // Primary reason for #1
+      // Distinct primary reason for Rank 1
       if (isFirst && prog.primaryReason) {
         ctx.textAlign = 'left';
         ctx.fillStyle = '#E2E8F0';
         ctx.font = '15px "Geist Sans", sans-serif';
         const reasonLines = wrapText(ctx, `Alasan: ${prog.primaryReason}`, contentW - 48);
-        let rY = cursorY + 180;
+        let rY = cursorY + 175;
         reasonLines.slice(0, 2).forEach((rl) => {
           ctx.fillText(rl, padX + 24, rY);
           rY += 22;
         });
       }
 
-      // Score bar
+      // Proportional score bar
       const barX = textX;
-      const barY = cursorY + cardH - 28;
-      const barW = contentW - medalW - 70;
-      const barH = 12;
+      const barY = cursorY + cardH - 24;
+      const barW = contentW - medalW - 60;
+      const barH = 10;
 
       ctx.fillStyle = '#0F0704';
       ctx.fillRect(barX, barY, barW, barH);
@@ -591,12 +718,12 @@ export async function renderResultCard(
       ctx.fillStyle = medalColor;
       ctx.fillRect(barX + 1, barY + 1, fillW - 2, barH - 2);
 
-      cursorY += cardH + 22;
+      cursorY += cardH + 20;
     }
 
-    // FOOTER (With QR & Instagram, NO PHONE NUMBERS)
-    cursorY = height - 210;
-    const qrSize = 130;
+    // 9. Footer: QR Code, Instagram, Branding (Clean, balanced)
+    cursorY = height - 230;
+    const qrSize = 136;
     const qrX = padX + 16;
     drawQrCode(ctx, SITE_URL, qrX, cursorY, qrSize, '#000000', '#FFFFFF');
 
@@ -605,99 +732,122 @@ export async function renderResultCard(
 
     ctx.fillStyle = theme.accentText;
     ctx.font = '14px "Press Start 2P", monospace';
-    ctx.fillText('COBAIN JUGA! SCAN QR', infoX, cursorY + 28);
+    ctx.fillText('SCAN UNTUK CEK REKOMENDASIMU!', infoX, cursorY + 28);
 
     ctx.fillStyle = '#FFFFFF';
     ctx.font = '18px "Geist Sans", sans-serif';
-    ctx.fillText(`Kunjungi: ${SHORT_URL}`, infoX, cursorY + 60);
+    ctx.fillText(`Website: ${SHORT_URL}`, infoX, cursorY + 62);
 
     ctx.fillStyle = '#F472B6';
     ctx.font = '18px "Geist Sans", sans-serif';
-    ctx.fillText(`Instagram: ${INSTAGRAM.handle}`, infoX, cursorY + 92);
+    ctx.fillText(`Instagram: ${INSTAGRAM.handle}`, infoX, cursorY + 94);
 
     ctx.fillStyle = '#CBD5E1';
     ctx.font = '15px "Geist Sans", sans-serif';
-    ctx.fillText(TAGLINE, infoX, cursorY + 120);
+    ctx.fillText(EVENT_NAME, infoX, cursorY + 124);
 
-    // Disclaimer line
+    // 1-line disclaimer
     ctx.textAlign = 'center';
     ctx.fillStyle = '#FEF08A';
-    ctx.font = '15px "Geist Sans", sans-serif';
-    ctx.fillText('⚠ Hasil eksplorasi minat — bukan tes psikologi.', width / 2, height - 36);
+    ctx.font = '14px "Geist Sans", sans-serif';
+    ctx.fillText('Hasil eksplorasi minat akademik — bukan tes psikologi resmi.', width / 2, height - 36);
   }
 
   // =========================================================================
-  // FORMAT B: SQUARE (1080 x 1080)
+  // FORMAT B: SQUARE (1080 x 1080) — 1:1
   // =========================================================================
   else if (format === 'square') {
-    let cursorY = 55;
+    // Top Header: 4 Official Logos + Event Title
+    let cursorY = 46;
 
-    ctx.textAlign = 'center';
+    // 4 Logos in compact row
+    drawLogoBox(ctx, roadshowImg, 'ROADSHOW', padX, cursorY, 38, 38, theme.accentText);
+    drawLogoBox(ctx, undipImg, 'UNDIP', padX + 50, cursorY + 3, 32, 32, theme.accentText);
+    drawLogoBox(ctx, seradipImg, 'SERADIP', padX + 90, cursorY + 3, 32, 32, theme.accentText);
+    drawLogoBox(ctx, gemaImg, 'GEMA', padX + 130, cursorY + 3, 32, 32, theme.accentText);
+
+    // Event title top right
+    ctx.textAlign = 'right';
     ctx.fillStyle = theme.accentText;
-    ctx.font = '13px "Press Start 2P", monospace';
-    ctx.fillText(`UNIVERSITAS DIPONEGORO • ${EVENT_NAME.toUpperCase()}`, width / 2, cursorY);
-    cursorY += 34;
+    ctx.font = '11px "Press Start 2P", monospace';
+    ctx.fillText('ROADSHOW SERADIP 2027', width - padX, cursorY + 22);
 
-    // App Name Large
+    cursorY += 52;
+
+    // App Name Large + STAGE CLEAR
+    ctx.textAlign = 'center';
     ctx.fillStyle = '#FFFFFF';
-    ctx.font = '28px "Press Start 2P", monospace';
+    ctx.font = '24px "Press Start 2P", monospace';
     ctx.fillText(APP_NAME.toUpperCase(), width / 2, cursorY);
-    cursorY += 28;
+    cursorY += 26;
 
-    // Tagline & Stage clear
-    ctx.font = '16px "Geist Sans", sans-serif';
+    ctx.font = '14px "Geist Sans", sans-serif';
     ctx.fillStyle = theme.accentText;
     ctx.fillText(`“${TAGLINE}” • ★ STAGE CLEAR ★`, width / 2, cursorY);
-    cursorY += 34;
+    cursorY += 30;
 
-    // Headline & Interest Title Strip
-    const contentW = width - padX * 2;
+    // Candidate Headline & Interest Title Strip
     ctx.fillStyle = theme.cardBg1;
-    ctx.fillRect(padX, cursorY, contentW, 64);
+    ctx.fillRect(padX, cursorY, contentW, 58);
     ctx.strokeStyle = theme.cardBorder2;
     ctx.lineWidth = 2;
-    ctx.strokeRect(padX, cursorY, contentW, 64);
+    ctx.strokeRect(padX, cursorY, contentW, 58);
 
     ctx.textAlign = 'left';
     ctx.fillStyle = theme.accentText;
-    ctx.font = '12px "Press Start 2P", monospace';
-    ctx.fillText(headline.toUpperCase(), padX + 16, cursorY + 26);
+    ctx.font = '11px "Press Start 2P", monospace';
+    ctx.fillText(headline.toUpperCase(), padX + 14, cursorY + 22);
 
     ctx.fillStyle = '#FFFFFF';
-    ctx.font = 'bold 18px "Geist Sans", sans-serif';
-    ctx.fillText(`Julukan: ${interestTitle.title} (${interestTitle.subtitle}) • ${data.riasecCode || 'RIASEC'}`, padX + 16, cursorY + 50);
+    ctx.font = 'bold 16px "Geist Sans", sans-serif';
+    ctx.fillText(
+      `Julukan: ${interestTitle.title} (${interestTitle.subtitle}) • Tipe Minat: ${data.riasecCode || 'RIASEC'}`,
+      padX + 14,
+      cursorY + 44
+    );
 
-    cursorY += 80;
+    cursorY += 70;
 
-    // 3 Cards stacked compactly
-    const cardH = 155;
-    const cardGap = 14;
+    // 3 Cards stacked compactly with strict vertical budgeting:
+    // Card 1: 155px, Card 2 & 3: 135px. Total height: 155 + 135 + 135 + 24 = 449px.
+    // Content ends at: cursorY (224) + 449 = 673px.
+    // Footer starts at: 860px.
+    // Safe margin: 860 - 673 = 187px (> 64px requirement).
+    const cardHeights = [155, 135, 135];
+    const cardGap = 12;
 
     for (let i = 0; i < programs.length; i++) {
       const prog = programs[i];
-      const cardY = cursorY + i * (cardH + cardGap);
+      const cardH = cardHeights[i] || 135;
       const isFirst = i === 0;
 
       ctx.fillStyle = isFirst ? theme.cardBg1 : theme.cardBg2;
-      ctx.fillRect(padX, cardY, contentW, cardH);
+      ctx.fillRect(padX, cursorY, contentW, cardH);
       ctx.strokeStyle = isFirst ? theme.cardBorder1 : theme.cardBorder2;
       ctx.lineWidth = isFirst ? 3 : 2;
-      ctx.strokeRect(padX, cardY, contentW, cardH);
+      ctx.strokeRect(padX, cursorY, contentW, cardH);
 
-      const medalW = 54;
-      const medalH = 54;
+      // Faculty color indicator strip
+      const facColor = prog.facultyId ? getFacultyColor(prog.facultyId) : theme.accentText;
+      ctx.fillStyle = facColor;
+      ctx.fillRect(padX, cursorY, 6, cardH);
+
+      // Medal
+      const medalW = isFirst ? 54 : 48;
+      const medalH = isFirst ? 54 : 48;
       const medalX = padX + 16;
-      const medalY = cardY + 16;
+      const medalY = cursorY + 14;
       const medalColor = i === 0 ? theme.goldMedal : i === 1 ? theme.silverMedal : theme.bronzeMedal;
 
       ctx.fillStyle = medalColor;
       ctx.fillRect(medalX, medalY, medalW, medalH);
       ctx.fillStyle = '#000000';
       ctx.textAlign = 'center';
-      ctx.font = '22px "Press Start 2P", monospace';
-      ctx.fillText(`#${prog.rank}`, medalX + medalW / 2, medalY + 38);
+      ctx.font = isFirst ? '22px "Press Start 2P", monospace' : '18px "Press Start 2P", monospace';
+      ctx.fillText(`#${prog.rank}`, medalX + medalW / 2, medalY + (isFirst ? 38 : 34));
 
-      const textX = medalX + medalW + 20;
+      // Program Name
+      const textX = medalX + medalW + 18;
       const maxTextW = contentW - medalW - 190;
 
       ctx.textAlign = 'left';
@@ -707,13 +857,13 @@ export async function renderResultCard(
         prog.name,
         maxTextW,
         2,
-        20,
-        15,
+        isFirst ? 19 : 17,
+        14,
         '"Geist Sans", sans-serif',
         'bold'
       );
 
-      let lineY = cardY + 28;
+      let lineY = cursorY + 24;
       progLines.forEach((l) => {
         ctx.font = `bold ${fontSize}px "Geist Sans", sans-serif`;
         ctx.fillText(l, textX, lineY);
@@ -721,25 +871,277 @@ export async function renderResultCard(
       });
 
       ctx.fillStyle = theme.accentText;
-      ctx.font = '14px "Geist Sans", sans-serif';
+      ctx.font = '13px "Geist Sans", sans-serif';
       ctx.fillText(`${prog.facultyName} • Jenjang ${prog.degreeLevel}`, textX, lineY + 4);
 
-      // Score on right
+      // Score on Right
       const rightX = padX + contentW - 16;
       ctx.textAlign = 'right';
 
       ctx.fillStyle = prog.tier === 'S' ? '#10B981' : prog.tier === 'A' ? '#F59E0B' : '#93C5FD';
       ctx.font = '12px "Press Start 2P", monospace';
-      ctx.fillText(`TIER ${prog.tier}`, rightX, cardY + 30);
+      ctx.fillText(`TIER ${prog.tier}`, rightX, cursorY + 28);
 
       ctx.fillStyle = theme.accentText;
-      ctx.font = '24px "Press Start 2P", monospace';
-      ctx.fillText(formatScoreIndonesian(prog.score), rightX, cardY + 68);
+      ctx.font = isFirst ? '24px "Press Start 2P", monospace' : '20px "Press Start 2P", monospace';
+      ctx.fillText(formatScoreIndonesian(prog.score), rightX, cursorY + (isFirst ? 66 : 60));
 
       // Score bar
       const barX = textX;
-      const barY = cardY + cardH - 18;
-      const barW = contentW - medalW - 48;
+      const barY = cursorY + cardH - 16;
+      const barW = contentW - medalW - 44;
+      const barH = 7;
+      ctx.fillStyle = '#0F0704';
+      ctx.fillRect(barX, barY, barW, barH);
+      const fillRatio = Math.max(0, Math.min(1, prog.score / 100));
+      const fillW = Math.max(4, Math.floor(barW * fillRatio));
+      ctx.fillStyle = medalColor;
+      ctx.fillRect(barX + 1, barY + 1, fillW - 2, barH - 2);
+
+      cursorY += cardH + cardGap;
+    }
+
+    // Square Footer: Safe margin > 100px from card 3
+    const footerY = 875;
+    const qrSize = 92;
+    const qrX = padX + 8;
+    drawQrCode(ctx, SITE_URL, qrX, footerY, qrSize, '#000000', '#FFFFFF');
+
+    const infoX = qrX + qrSize + 22;
+    ctx.textAlign = 'left';
+    ctx.fillStyle = theme.accentText;
+    ctx.font = '11px "Press Start 2P", monospace';
+    ctx.fillText('SEEK THE UNSEEN — STAGE CLEAR', infoX, footerY + 22);
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '14px "Geist Sans", sans-serif';
+    ctx.fillText(`Website: ${SHORT_URL}`, infoX, footerY + 48);
+
+    ctx.fillStyle = '#F472B6';
+    ctx.font = '14px "Geist Sans", sans-serif';
+    ctx.fillText(`Instagram: ${INSTAGRAM.handle}`, infoX, footerY + 72);
+
+    // 1-line disclaimer safely spaced from bottom border
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#FEF08A';
+    ctx.font = '12px "Geist Sans", sans-serif';
+    ctx.fillText('Hasil eksplorasi minat akademik — bukan tes psikologi resmi.', width / 2, height - 22);
+  }
+
+  // =========================================================================
+  // FORMAT C: LANDSCAPE (1920 x 1080) — 16:9
+  // =========================================================================
+  else if (format === 'landscape') {
+    // 2-Column Composition:
+    // Left column: Brand, 4 Logos, Profile, QR, Instagram (width: 740px)
+    // Right column: Top 3 Podium Cards with Rank 1 prominent (width: 1020px)
+
+    const leftColW = 740;
+    const rightColX = padX + leftColW + 48;
+    const rightColW = width - rightColX - padX;
+
+    // LEFT COLUMN
+    let leftY = 64;
+
+    // 1. Row of 4 Official Logos
+    drawLogoBox(ctx, roadshowImg, 'ROADSHOW', padX, leftY, 52, 52, theme.accentText);
+    drawLogoBox(ctx, undipImg, 'UNDIP', padX + 68, leftY + 6, 40, 40, theme.accentText);
+    drawLogoBox(ctx, seradipImg, 'SERADIP', padX + 120, leftY + 6, 40, 40, theme.accentText);
+    drawLogoBox(ctx, gemaImg, 'GEMA', padX + 172, leftY + 6, 40, 40, theme.accentText);
+
+    leftY += 66;
+
+    // 2. Event Tag
+    ctx.textAlign = 'left';
+    ctx.fillStyle = theme.accentText;
+    ctx.font = '12px "Press Start 2P", monospace';
+    ctx.fillText('UNIVERSITAS DIPONEGORO • ROADSHOW SERADIP 2027', padX, leftY);
+    leftY += 36;
+
+    // 3. STAGE CLEAR Ribbon (Separated from title by ample margin)
+    ctx.fillStyle = theme.ribbonBg;
+    ctx.fillRect(padX, leftY - 24, 400, 36);
+    ctx.strokeStyle = theme.ribbonBorder;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(padX, leftY - 24, 400, 36);
+
+    ctx.fillStyle = theme.ribbonText;
+    ctx.font = '14px "Press Start 2P", monospace';
+    ctx.fillText('★ STAGE CLEAR ★', padX + 24, leftY + 1);
+    leftY += 46;
+
+    // 4. Title: SEEK THE UNSEEN
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '34px "Press Start 2P", monospace';
+    ctx.fillText(APP_NAME.toUpperCase(), padX, leftY);
+    leftY += 34;
+
+    // 5. Tagline
+    ctx.font = '18px "Geist Sans", sans-serif';
+    ctx.fillStyle = theme.accentText;
+    ctx.fillText(`“${TAGLINE}”`, padX, leftY);
+    leftY += 44;
+
+    // 6. Interest Profile Box (Left Column)
+    const profileH = 220;
+    ctx.fillStyle = theme.cardBg1;
+    ctx.fillRect(padX, leftY, leftColW, profileH);
+    ctx.strokeStyle = theme.cardBorder2;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(padX, leftY, leftColW, profileH);
+
+    ctx.fillStyle = theme.accentText;
+    ctx.font = '13px "Press Start 2P", monospace';
+    ctx.fillText(headline.toUpperCase(), padX + 20, leftY + 34);
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = 'bold 22px "Geist Sans", sans-serif';
+    ctx.fillText(`Julukan: ${interestTitle.title}`, padX + 20, leftY + 70);
+
+    ctx.fillStyle = theme.accentText;
+    ctx.font = '16px "Geist Sans", sans-serif';
+    ctx.fillText(`Fokus Karakter: ${interestTitle.subtitle}`, padX + 20, leftY + 100);
+
+    // Profile narrative wrapped
+    ctx.fillStyle = '#E2E8F0';
+    ctx.font = '14px "Geist Sans", sans-serif';
+    const narrativeLines = wrapText(ctx, interestTitle.narrative, leftColW - 40);
+    let nY = leftY + 132;
+    narrativeLines.slice(0, 3).forEach((nl) => {
+      ctx.fillText(nl, padX + 20, nY);
+      nY += 22;
+    });
+
+    leftY += profileH + 34;
+
+    // 7. QR Code & Instagram Card (Bottom Left)
+    const qrSize = 130;
+    drawQrCode(ctx, SITE_URL, padX + 10, leftY, qrSize, '#000000', '#FFFFFF');
+
+    const infoX = padX + qrSize + 28;
+    ctx.fillStyle = theme.accentText;
+    ctx.font = '13px "Press Start 2P", monospace';
+    ctx.fillText('CEK REKOMENDASIMU!', infoX, leftY + 28);
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '17px "Geist Sans", sans-serif';
+    ctx.fillText(`Kunjungi: ${SHORT_URL}`, infoX, leftY + 60);
+
+    ctx.fillStyle = '#F472B6';
+    ctx.font = '17px "Geist Sans", sans-serif';
+    ctx.fillText(`Instagram: ${INSTAGRAM.handle}`, infoX, leftY + 90);
+
+    ctx.fillStyle = '#CBD5E1';
+    ctx.font = '14px "Geist Sans", sans-serif';
+    ctx.fillText('Roadshow Sedulur Serang Diponegoro 2027', infoX, leftY + 118);
+
+    // 1-line disclaimer bottom left
+    ctx.fillStyle = '#FEF08A';
+    ctx.font = '13px "Geist Sans", sans-serif';
+    ctx.fillText('Hasil eksplorasi minat akademik — bukan tes psikologi resmi.', padX, height - 36);
+
+    // RIGHT COLUMN: TOP 3 PODIUM CARDS
+    let rightY = 64;
+
+    ctx.textAlign = 'left';
+    ctx.font = '15px "Press Start 2P", monospace';
+    ctx.fillStyle = theme.accentText;
+    ctx.fillText('▶ 3 PROGRAM STUDI PALING SELARAS', rightColX, rightY + 10);
+    rightY += 32;
+
+    const landscapeCardHeights = [280, 230, 230];
+
+    for (let i = 0; i < programs.length; i++) {
+      const prog = programs[i];
+      const cardH = landscapeCardHeights[i] || 230;
+      const isFirst = i === 0;
+
+      ctx.fillStyle = isFirst ? theme.cardBg1 : theme.cardBg2;
+      ctx.fillRect(rightColX, rightY, rightColW, cardH);
+      ctx.strokeStyle = isFirst ? theme.cardBorder1 : theme.cardBorder2;
+      ctx.lineWidth = isFirst ? 3 : 2;
+      ctx.strokeRect(rightColX, rightY, rightColW, cardH);
+
+      // Faculty color indicator strip
+      const facColor = prog.facultyId ? getFacultyColor(prog.facultyId) : theme.accentText;
+      ctx.fillStyle = facColor;
+      ctx.fillRect(rightColX, rightY, 8, cardH);
+
+      // Medal
+      const medalW = isFirst ? 76 : 64;
+      const medalH = isFirst ? 76 : 64;
+      const medalX = rightColX + 24;
+      const medalY = rightY + 20;
+      const medalColor = i === 0 ? theme.goldMedal : i === 1 ? theme.silverMedal : theme.bronzeMedal;
+
+      ctx.fillStyle = medalColor;
+      ctx.fillRect(medalX, medalY, medalW, medalH);
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(medalX, medalY, medalW, medalH);
+
+      ctx.fillStyle = '#000000';
+      ctx.textAlign = 'center';
+      ctx.font = isFirst ? '28px "Press Start 2P", monospace' : '22px "Press Start 2P", monospace';
+      ctx.fillText(`#${prog.rank}`, medalX + medalW / 2, medalY + (isFirst ? 48 : 42));
+
+      // Program Name
+      const textX = medalX + medalW + 24;
+      const maxTextW = rightColW - medalW - 240;
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#FFFFFF';
+      const { lines: progLines, fontSize } = fitText(
+        ctx,
+        prog.name,
+        maxTextW,
+        2,
+        isFirst ? 26 : 22,
+        17,
+        '"Geist Sans", sans-serif',
+        'bold'
+      );
+
+      let lineY = rightY + 36;
+      progLines.forEach((l) => {
+        ctx.font = `bold ${fontSize}px "Geist Sans", sans-serif`;
+        ctx.fillText(l, textX, lineY);
+        lineY += fontSize * 1.25;
+      });
+
+      ctx.fillStyle = theme.accentText;
+      ctx.font = '16px "Geist Sans", sans-serif';
+      ctx.fillText(`${prog.facultyName} • Jenjang ${prog.degreeLevel}`, textX, lineY + 6);
+
+      // Score on Right
+      const rightCardX = rightColX + rightColW - 24;
+      ctx.textAlign = 'right';
+
+      ctx.fillStyle = prog.tier === 'S' ? '#10B981' : prog.tier === 'A' ? '#F59E0B' : '#93C5FD';
+      ctx.font = '14px "Press Start 2P", monospace';
+      ctx.fillText(`TIER ${prog.tier}`, rightCardX, rightY + 36);
+
+      ctx.fillStyle = theme.accentText;
+      ctx.font = '28px "Press Start 2P", monospace';
+      ctx.fillText(formatScoreIndonesian(prog.score), rightCardX, rightY + 76);
+
+      // Distinct primary reason
+      if (prog.primaryReason) {
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#CBD5E1';
+        ctx.font = '14px "Geist Sans", sans-serif';
+        const reasonLines = wrapText(ctx, `Alasan: ${prog.primaryReason}`, rightColW - medalW - 60);
+        let rY = rightY + (isFirst ? 165 : 135);
+        reasonLines.slice(0, 2).forEach((rl) => {
+          ctx.fillText(rl, textX, rY);
+          rY += 20;
+        });
+      }
+
+      // Score bar
+      const barX = textX;
+      const barY = rightY + cardH - 20;
+      const barW = rightColW - medalW - 60;
       const barH = 8;
       ctx.fillStyle = '#0F0704';
       ctx.fillRect(barX, barY, barW, barH);
@@ -747,205 +1149,8 @@ export async function renderResultCard(
       const fillW = Math.max(4, Math.floor(barW * fillRatio));
       ctx.fillStyle = medalColor;
       ctx.fillRect(barX + 1, barY + 1, fillW - 2, barH - 2);
-    }
 
-    // Square Footer
-    cursorY = height - 120;
-    const qrSize = 90;
-    const qrX = padX + 8;
-    drawQrCode(ctx, SITE_URL, qrX, cursorY, qrSize, '#000000', '#FFFFFF');
-
-    const infoX = qrX + qrSize + 20;
-    ctx.textAlign = 'left';
-    ctx.fillStyle = theme.accentText;
-    ctx.font = '11px "Press Start 2P", monospace';
-    ctx.fillText('COBAIN JUGA! SCAN QR', infoX, cursorY + 22);
-
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = '14px "Geist Sans", sans-serif';
-    ctx.fillText(`Kunjungi: ${SHORT_URL}`, infoX, cursorY + 46);
-
-    ctx.fillStyle = '#F472B6';
-    ctx.font = '14px "Geist Sans", sans-serif';
-    ctx.fillText(`Instagram: ${INSTAGRAM.handle}`, infoX, cursorY + 70);
-
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#FEF08A';
-    ctx.font = '12px "Geist Sans", sans-serif';
-    ctx.fillText('⚠ Hasil eksplorasi minat — bukan tes psikologi.', width / 2, height - 18);
-  }
-
-  // =========================================================================
-  // FORMAT C: LANDSCAPE (1920 x 1080)
-  // =========================================================================
-  else if (format === 'landscape') {
-    // Left column: Branding & Profile (x: 64 to 760)
-    let leftY = 80;
-
-    ctx.textAlign = 'left';
-    ctx.fillStyle = theme.accentText;
-    ctx.font = '14px "Press Start 2P", monospace';
-    ctx.fillText('UNIVERSITAS DIPONEGORO', padX, leftY);
-    leftY += 28;
-
-    ctx.fillStyle = '#CBD5E1';
-    ctx.font = '12px "Press Start 2P", monospace';
-    ctx.fillText(EVENT_NAME.toUpperCase(), padX, leftY);
-    leftY += 45;
-
-    // STAGE CLEAR Ribbon
-    ctx.fillStyle = theme.ribbonBg;
-    ctx.fillRect(padX, leftY - 26, 420, 38);
-    ctx.strokeStyle = theme.ribbonBorder;
-    ctx.lineWidth = 2;
-    ctx.strokeRect(padX, leftY - 26, 420, 38);
-    ctx.fillStyle = theme.ribbonText;
-    ctx.font = '14px "Press Start 2P", monospace';
-    ctx.fillText('★ STAGE CLEAR ★', padX + 24, leftY - 2);
-    leftY += 50;
-
-    // App Name Large
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = '36px "Press Start 2P", monospace';
-    ctx.fillText(APP_NAME.toUpperCase(), padX, leftY);
-    leftY += 36;
-
-    // Tagline
-    ctx.font = '22px "Geist Sans", sans-serif';
-    ctx.fillStyle = theme.accentText;
-    ctx.fillText(`“${TAGLINE}”`, padX, leftY);
-    leftY += 50;
-
-    // Personal headline & Interest title
-    ctx.fillStyle = theme.cardBg1;
-    ctx.fillRect(padX, leftY, 680, 160);
-    ctx.strokeStyle = theme.cardBorder2;
-    ctx.lineWidth = 2;
-    ctx.strokeRect(padX, leftY, 680, 160);
-
-    ctx.fillStyle = theme.accentText;
-    ctx.font = '14px "Press Start 2P", monospace';
-    ctx.fillText(headline.toUpperCase(), padX + 24, leftY + 36);
-
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = 'bold 24px "Geist Sans", sans-serif';
-    ctx.fillText(`Julukan: ${interestTitle.title} (${interestTitle.subtitle})`, padX + 24, leftY + 74);
-
-    ctx.fillStyle = '#CBD5E1';
-    ctx.font = '16px "Geist Sans", sans-serif';
-    const lines = wrapText(ctx, interestTitle.narrative, 630);
-    let nY = leftY + 108;
-    lines.slice(0, 2).forEach((l) => {
-      ctx.fillText(l, padX + 24, nY);
-      nY += 22;
-    });
-
-    leftY += 200;
-
-    // Left Footer: QR & Instagram
-    const qrSize = 130;
-    drawQrCode(ctx, SITE_URL, padX, leftY, qrSize, '#000000', '#FFFFFF');
-
-    const qrTextX = padX + qrSize + 24;
-    ctx.fillStyle = theme.accentText;
-    ctx.font = '13px "Press Start 2P", monospace';
-    ctx.fillText('COBAIN JUGA! SCAN QR', qrTextX, leftY + 28);
-
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = '18px "Geist Sans", sans-serif';
-    ctx.fillText(`Kunjungi: ${SHORT_URL}`, qrTextX, leftY + 62);
-
-    ctx.fillStyle = '#F472B6';
-    ctx.font = '18px "Geist Sans", sans-serif';
-    ctx.fillText(`Instagram: ${INSTAGRAM.handle}`, qrTextX, leftY + 94);
-
-    ctx.fillStyle = '#FEF08A';
-    ctx.font = '14px "Geist Sans", sans-serif';
-    ctx.fillText('⚠ Hasil eksplorasi minat — bukan tes psikologi.', padX, height - 36);
-
-    // Right Column: 3 Podium Pillars side by side (#2, #1, #3)
-    const rightStartX = 800;
-    const rightTotalW = width - rightStartX - padX;
-    const colW = Math.floor((rightTotalW - 32) / 3);
-
-    // Order: [Rank #2, Rank #1, Rank #3]
-    const podiumOrder = [
-      { item: programs[1], medal: theme.silverMedal, label: '#2', heightBonus: 40, colIdx: 0 },
-      { item: programs[0], medal: theme.goldMedal, label: '#1', heightBonus: 100, colIdx: 1 },
-      { item: programs[2], medal: theme.bronzeMedal, label: '#3', heightBonus: 0, colIdx: 2 },
-    ];
-
-    const podiumBaseY = height - 120;
-
-    for (const p of podiumOrder) {
-      if (!p.item) continue;
-      const colX = rightStartX + p.colIdx * (colW + 16);
-      const pillarH = 340 + p.heightBonus;
-      const pillarY = podiumBaseY - pillarH;
-      const isTopOne = p.item.rank === 1;
-
-      // Card Body
-      ctx.fillStyle = isTopOne ? theme.cardBg1 : theme.cardBg2;
-      ctx.fillRect(colX, pillarY, colW, pillarH);
-      ctx.strokeStyle = isTopOne ? theme.cardBorder1 : theme.cardBorder2;
-      ctx.lineWidth = isTopOne ? 4 : 2;
-      ctx.strokeRect(colX, pillarY, colW, pillarH);
-
-      // Medal header on pillar
-      const medalH = 50;
-      ctx.fillStyle = p.medal;
-      ctx.fillRect(colX, pillarY, colW, medalH);
-      ctx.fillStyle = '#000000';
-      ctx.textAlign = 'center';
-      ctx.font = '22px "Press Start 2P", monospace';
-      ctx.fillText(p.label, colX + colW / 2, pillarY + 35);
-
-      // Tier & Score
-      ctx.fillStyle = p.item.tier === 'S' ? '#10B981' : p.item.tier === 'A' ? '#F59E0B' : '#93C5FD';
-      ctx.font = '14px "Press Start 2P", monospace';
-      ctx.fillText(`TIER ${p.item.tier}`, colX + colW / 2, pillarY + 85);
-
-      ctx.fillStyle = theme.accentText;
-      ctx.font = '30px "Press Start 2P", monospace';
-      ctx.fillText(formatScoreIndonesian(p.item.score), colX + colW / 2, pillarY + 130);
-
-      // Program Name (auto-fit)
-      ctx.fillStyle = '#FFFFFF';
-      const { lines: progLines, fontSize } = fitText(
-        ctx,
-        p.item.name,
-        colW - 32,
-        3,
-        22,
-        16,
-        '"Geist Sans", sans-serif',
-        'bold'
-      );
-
-      let textY = pillarY + 175;
-      progLines.forEach((l) => {
-        ctx.font = `bold ${fontSize}px "Geist Sans", sans-serif`;
-        ctx.fillText(l, colX + colW / 2, textY);
-        textY += fontSize * 1.25;
-      });
-
-      // Faculty
-      ctx.fillStyle = theme.accentText;
-      ctx.font = '16px "Geist Sans", sans-serif';
-      ctx.fillText(`${p.item.facultyName}`, colX + colW / 2, textY + 10);
-      ctx.fillStyle = '#CBD5E1';
-      ctx.font = '14px "Geist Sans", sans-serif';
-      ctx.fillText(`Jenjang ${p.item.degreeLevel}`, colX + colW / 2, textY + 34);
-
-      // Pedestal bottom block
-      ctx.fillStyle = '#0F0704';
-      ctx.fillRect(colX, podiumBaseY, colW, 40);
-      ctx.strokeStyle = theme.cardBorder2;
-      ctx.lineWidth = 2;
-      ctx.strokeRect(colX, podiumBaseY, colW, 40);
-      ctx.fillStyle = p.medal;
-      ctx.font = '16px "Press Start 2P", monospace';
-      ctx.fillText(`PODIUM ${p.label}`, colX + colW / 2, podiumBaseY + 26);
+      rightY += cardH + 18;
     }
   }
 }

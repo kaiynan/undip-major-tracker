@@ -98,9 +98,11 @@ export function ShareableResultCardModal({
         rank: idx + 1,
         name: prog?.name || ps.programId,
         facultyName: facName,
+        facultyId: prog?.facultyId,
         degreeLevel: prog?.degreeLevel || 'S1',
         score: ps.totalScore,
         tier: ps.tier,
+        primaryReason: ps.explanation,
       };
     });
   }, [programScores, programMap, facultyMap]);
