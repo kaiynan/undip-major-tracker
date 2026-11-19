@@ -1,10 +1,10 @@
 /**
- * Canvas 2D Shareable Result Card Generator — Round 13 Refinements
+ * Canvas 2D Shareable Result Card Generator — Round 15 (Prompt N Layout & Typography Engine)
  *
  * Concept: SEEK THE UNSEEN — STAGE CLEAR
  * Retro 16-bit victory screen identity, offline-ready, 100% on-device generation.
  * Integrates 4 official visual identities:
- * 1. Roadshow 2027 (Primary Brand / Event Identity)
+ * 1. Roadshow 2027 (Primary Brand / Event Identity — leftmost, equal visual height)
  * 2. SERADIP (Sedulur Serang Diponegoro)
  * 3. Gema Saujana (Partner)
  * 4. UNDIP (Universitas Diponegoro)
@@ -29,17 +29,55 @@ import {
   SITE_URL,
   SHORT_URL,
 } from '@/config/brand';
-import { INSTAGRAM } from '@/config/contact';
-import { LOGO_SERADIP, LOGO_UNDIP, LOGO_GEMA_SAUJANA } from '@/config/logos';
+import { INSTAGRAM, CONTACTS, isContactReady } from '@/config/contact';
+import { LOGO_ROADSHOW, LOGO_SERADIP, LOGO_UNDIP, LOGO_GEMA_SAUJANA } from '@/config/logos';
 import { PALETTE, THEME_PALETTES, ThemeColors } from '@/config/palette';
 import { getInterestTitle } from '@/lib/interestTitle';
+import { getProgramDetailById } from '@/data/programDetails';
 import QRCode from 'qrcode';
 
 export type CardFormat = 'story' | 'square' | 'landscape';
 export type CardTheme = 'golden-hour' | 'petal' | 'meadow' | 'malam' | 'fajar';
 
+// =============================================================================
+// Layout Geometry & Spacing Constants (Prompt N Section 2)
+// =============================================================================
+export const CANVAS_MARGIN = 24;
+export const INNER_FRAME_INSET = 8;
+export const FRAME_INNER_POS = CANVAS_MARGIN + INNER_FRAME_INSET; // 32
+export const SAFE_MARGIN = 24;
+export const SAFE_POS = FRAME_INNER_POS + SAFE_MARGIN; // 56
+
+export const GAP_BLOCK = 32; // Major block gap (header->banner, banner->RIASEC/cards, RIASEC->cards)
+export const GAP_CARD = 24; // Strict gap between cards
+export const PAD_CARD = 20; // Internal card padding
+
+// Legacy compatibility aliases
+export const CARD_GAP_STORY = GAP_CARD;
+export const CARD_GAP_SQUARE = GAP_CARD;
+export const CARD_GAP_LANDSCAPE = GAP_CARD;
+
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface SafeRect extends Rect {}
+
+export function getSafeRect(width: number, height: number): SafeRect {
+  return {
+    x: SAFE_POS,
+    y: SAFE_POS,
+    w: width - SAFE_POS * 2,
+    h: height - SAFE_POS * 2,
+  };
+}
+
 export interface CardProgramItem {
   rank: number;
+  programId?: string;
   name: string;
   facultyName: string;
   degreeLevel: string;
@@ -47,6 +85,8 @@ export interface CardProgramItem {
   tier: string;
   primaryReason?: string;
   facultyId?: string;
+  description?: string;
+  prospects?: string;
 }
 
 export interface CardData {
@@ -70,21 +110,16 @@ export const THEMES: Record<string, ThemePalette> = {
   fajar: THEME_PALETTES['petal'],
 };
 
-export interface Rect {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
-
 export interface CardItemLayout {
   rank: number;
+  programId?: string;
   facultyName: string;
   rect: Rect;
   badgeRect: Rect;
   textLeftX: number;
   nameRect: Rect;
   nameFontSize: number;
+  nameFontFamily: string;
   nameLines: string[];
   facultyRect: Rect;
   facultyFontSize: number;
@@ -92,6 +127,13 @@ export interface CardItemLayout {
   scoreText: string;
   tierRect: Rect;
   tierText: string;
+  tierFontSize: number;
+  descRect?: Rect;
+  descFontSize?: number;
+  descLines?: string[];
+  prospectsRect?: Rect;
+  prospectsFontSize?: number;
+  prospectsText?: string;
   reasonRect: Rect;
   reasonFontSize: number;
   reasonLines: string[];
@@ -103,12 +145,12 @@ export interface CardLayout {
   height: number;
   margin: number;
   innerFrameInset: number;
+  safe: SafeRect;
   header: {
     box: Rect;
     brandTitle: string;
     subtitle: string;
     tagline: string;
-    logosPlate: Rect;
     logoItems: Rect[];
   };
   participant: {
@@ -134,7 +176,9 @@ export interface CardLayout {
   };
   programCards: {
     box: Rect;
+    gap: number;
     cards: CardItemLayout[];
+    ladderStep?: number;
   };
   footer: {
     box: Rect;
@@ -143,6 +187,7 @@ export interface CardLayout {
     ctaText: string;
     urlText: string;
     handleText: string;
+    contactLines: string[];
   };
   checkerBand: Rect;
   disclaimer: {
@@ -156,14 +201,17 @@ export interface CardLayout {
     deadSpace: number;
     rightColumnDeadSpace?: number;
     columnAlignmentDelta?: number;
+    descriptionsShown: number;
+    ladderStep?: number;
   };
 }
 
 export interface CardAssets {
   logos: {
+    roadshow: HTMLImageElement | null;
     seradip: HTMLImageElement | null;
-    undip: HTMLImageElement | null;
     saujana: HTMLImageElement | null;
+    undip: HTMLImageElement | null;
   };
   qrCanvas: HTMLCanvasElement | null;
 }
@@ -180,8 +228,17 @@ export interface LayoutOptions {
 }
 
 // =============================================================================
-// Helper Functions: Text Measurement, Formatting, & Reason Generation
+// Helper Functions: Text Measurement, Wrapping & Typography
 // =============================================================================
+
+/**
+ * Strips leading "@" and re-adds exactly one.
+ * Example: "@@sedulurdiponegoro" -> "@sedulurdiponegoro"
+ */
+export function formatHandle(handle: string): string {
+  if (!handle) return '';
+  return `@${handle.replace(/^@+/, '')}`;
+}
 
 /**
  * Formats score with Indonesian decimal notation: comma with exactly 2 decimal places.
@@ -193,154 +250,399 @@ export function formatCardScore(score: number): string {
 }
 
 /**
- * Builds a friendly, non-robotic single-sentence reason from program properties.
+ * Builds a friendly, non-robotic single-sentence reason prefixed with "Kenapa cocok:".
  */
 export function buildFriendlyCardReason(prog: CardProgramItem): string {
+  let baseReason = '';
   if (prog.primaryReason && prog.primaryReason.trim().length > 0) {
     const raw = prog.primaryReason.trim();
-    // Clean up any point or bracket references like (XX.X poin)
     const cleaned = raw.replace(/\s*\(\s*\d+([.,]\d+)?\s*(poin|point|%)?\s*\)/gi, '').trim();
     if (cleaned.length > 10 && cleaned.length <= 80 && !cleaned.includes('undefined')) {
-      return cleaned.endsWith('.') ? cleaned : `${cleaned}.`;
+      baseReason = cleaned.endsWith('.') ? cleaned : `${cleaned}.`;
     }
   }
 
-  // Friendly defaults based on rank and characteristics
+  if (!baseReason) {
+    if (prog.rank === 1) {
+      baseReason = 'Paling selaras dengan minat utama dan gaya belajarmu.';
+    } else if (prog.rank === 2) {
+      baseReason = 'Karakter minatmu sangat sejalan dengan kurikulum prodi ini.';
+    } else {
+      baseReason = 'Alternatif pilihan kuat untuk eksplorasi potensimu di Undip.';
+    }
+  }
+
+  return `Kenapa cocok: ${baseReason}`;
+}
+
+/**
+ * Shorter variant of the friendly reason for tight layouts.
+ */
+export function buildFriendlyCardShortReason(prog: CardProgramItem): string {
+  if (prog.primaryReason && prog.primaryReason.trim().length > 0) {
+    const raw = prog.primaryReason.trim();
+    const cleaned = raw.replace(/\s*\(\s*\d+([.,]\d+)?\s*(poin|point|%)?\s*\)/gi, '').trim();
+    // Try cutting at clause or qualifier boundary (Prompt N Section 3: fall back to first clause)
+    const clauseMatch = cleaned.match(/^([^,;]+?)(?:\s+(?:berbasis|fokus pada|melalui|sebagai|terkait|dan|serta)\b|[,;])/i);
+    if (clauseMatch && clauseMatch[1].trim().length >= 10) {
+      const short = clauseMatch[1].trim();
+      return `Kenapa cocok: ${short.endsWith('.') ? short : `${short}.`}`;
+    }
+    if (cleaned.length > 10 && !cleaned.includes('undefined')) {
+      return `Kenapa cocok: ${cleaned.endsWith('.') ? cleaned : `${cleaned}.`}`;
+    }
+  }
+
   if (prog.rank === 1) {
-    return 'Paling selaras dengan minat utama dan gaya belajarmu.';
+    return 'Kenapa cocok: Selaras dengan minat utamamu.';
   } else if (prog.rank === 2) {
-    return 'Karakter minatmu sangat sejalan dengan kurikulum prodi ini.';
+    return 'Kenapa cocok: Sejalan dengan potensi belajarmu.';
   } else {
-    return 'Alternatif pilihan kuat untuk eksplorasi potensimu di Undip.';
+    return 'Kenapa cocok: Alternatif kuat untuk eksplorasimu.';
   }
 }
 
 /**
- * Estimates text width when no canvas 2D context is available (e.g. in headless unit tests).
+ * Measures text width using CanvasRenderingContext2D or high-precision character ratio estimates.
  */
-function measureTextWidth(
+export function measureTextWidth(
   ctx: CanvasRenderingContext2D | null | undefined,
   text: string,
   fontSize: number,
-  isPixel: boolean = false
+  fontFamily: string = '"Geist Sans", sans-serif',
+  fontWeight: string = 'normal'
 ): number {
   if (ctx && typeof ctx.measureText === 'function') {
-    ctx.font = isPixel
-      ? `${fontSize}px "Press Start 2P", monospace`
-      : `bold ${fontSize}px "Geist Sans", sans-serif`;
+    ctx.font = `${fontWeight} ${fontSize}px ${fontFamily}`;
     return ctx.measureText(text).width;
   }
-  // Robust fallback character measurement ratios
-  const charRatio = isPixel ? 1.05 : 0.58;
-  return text.length * fontSize * charRatio;
+  let ratio = 0.55;
+  if (fontFamily.includes('Press Start')) ratio = 1.0;
+  else if (fontFamily.includes('Silkscreen')) ratio = 0.65;
+  else if (fontFamily.includes('Mono')) ratio = 0.60;
+  return text.length * fontSize * ratio;
 }
 
 /**
- * Fits text into maxWidth and maxLines without EVER truncating mid-word.
- * Shrinks font size down to minFontSize before wrapping with ellipsis at word boundary.
+ * Wraps text into lines strictly respecting maxWidth without word breaks.
  */
-export function fitText(
+export function wrapText(
   ctx: CanvasRenderingContext2D | null | undefined,
   text: string,
   maxWidth: number,
-  maxLines: number,
-  initialFontSize: number,
-  minFontSize: number,
+  fontSize: number,
   fontFamily: string = '"Geist Sans", sans-serif',
   fontWeight: string = 'normal'
-): { fontSize: number; lines: string[] } {
+): string[] {
   const words = text.trim().split(/\s+/);
-  if (words.length === 0 || text.trim() === '') {
-    return { fontSize: initialFontSize, lines: [] };
-  }
-
-  const isPixel = fontFamily.includes('Press Start');
-
-  for (let size = initialFontSize; size >= minFontSize; size -= 1) {
-    const lines: string[] = [];
-    let currentLine = '';
-
-    for (const word of words) {
-      const testLine = currentLine ? `${currentLine} ${word}` : word;
-      const testWidth = measureTextWidth(ctx, testLine, size, isPixel);
-
-      if (testWidth <= maxWidth) {
-        currentLine = testLine;
-      } else {
-        if (currentLine) {
-          lines.push(currentLine);
-          currentLine = word;
-        } else {
-          // A single word is wider than maxWidth
-          currentLine = word;
-        }
-      }
-    }
-    if (currentLine) {
-      lines.push(currentLine);
-    }
-
-    if (lines.length <= maxLines) {
-      return { fontSize: size, lines };
-    }
-  }
-
-  // At minFontSize, wrap to maxLines and truncate at clean word boundary if necessary
-  const finalSize = minFontSize;
+  if (words.length === 0 || !text.trim()) return [];
   const lines: string[] = [];
   let currentLine = '';
-  let wordIndex = 0;
 
-  while (wordIndex < words.length && lines.length < maxLines - 1) {
-    const word = words[wordIndex];
+  for (const word of words) {
     const testLine = currentLine ? `${currentLine} ${word}` : word;
-    const testWidth = measureTextWidth(ctx, testLine, finalSize, isPixel);
-
+    const testWidth = measureTextWidth(ctx, testLine, fontSize, fontFamily, fontWeight);
     if (testWidth <= maxWidth) {
       currentLine = testLine;
-      wordIndex++;
     } else {
       if (currentLine) {
         lines.push(currentLine);
-        currentLine = '';
-      } else {
-        lines.push(word);
-        wordIndex++;
+      }
+      currentLine = word;
+    }
+  }
+  if (currentLine) {
+    lines.push(currentLine);
+  }
+  return lines;
+}
+
+/**
+ * Fits program title into at most 2 lines without EVER ending in "...".
+ * Shrinks font 28 -> 22 with "Press Start 2P". If it still does not fit in 2 lines,
+ * switches to the narrower "Silkscreen" font face.
+ */
+export function fitProgramTitle(
+  ctx: CanvasRenderingContext2D | null | undefined,
+  rawTitle: string,
+  maxWidth: number,
+  initialSize: number = 26,
+  minSize: number = 22
+): { fontSize: number; fontFamily: string; lines: string[] } {
+  const title = rawTitle.toUpperCase();
+
+  // 1. Try "Press Start 2P" shrinking initialSize down to minSize
+  for (let size = initialSize; size >= minSize; size -= 1) {
+    const lines = wrapText(ctx, title, maxWidth, size, '"Press Start 2P", monospace', 'bold');
+    if (lines.length <= 2) {
+      return { fontSize: size, fontFamily: '"Press Start 2P", monospace', lines };
+    }
+  }
+
+  // 2. If it still doesn't fit in 2 lines at minSize, switch to "Silkscreen"
+  for (let size = initialSize; size >= minSize; size -= 1) {
+    const lines = wrapText(ctx, title, maxWidth, size, '"Silkscreen", monospace', 'bold');
+    if (lines.length <= 2) {
+      return { fontSize: size, fontFamily: '"Silkscreen", monospace', lines };
+    }
+  }
+
+  // 3. Fallback for extreme lengths: Silkscreen down to 18px
+  for (let size = minSize - 1; size >= 18; size -= 1) {
+    const lines = wrapText(ctx, title, maxWidth, size, '"Silkscreen", monospace', 'bold');
+    if (lines.length <= 2) {
+      return { fontSize: size, fontFamily: '"Silkscreen", monospace', lines };
+    }
+  }
+
+  // Final fallback (never truncate with ellipsis)
+  const lines = wrapText(ctx, title, maxWidth, 18, '"Silkscreen", monospace', 'bold').slice(0, 2);
+  return { fontSize: 18, fontFamily: '"Silkscreen", monospace', lines };
+}
+
+/**
+ * Fits friendly reason into at most 2 lines without EVER ending in "...".
+ */
+export function fitReason(
+  ctx: CanvasRenderingContext2D | null | undefined,
+  prog: CardProgramItem,
+  maxWidth: number,
+  fontSize: number,
+  fontFamily: string = '"Geist Sans", sans-serif',
+  preferSingleLine: boolean = false
+): { lines: string[]; fontSize: number } {
+  // Body floor font sizes: >= 26px landscape, >= 24px story/square (Prompt N Section 2 item 5)
+  const floorSize = fontSize >= 26 ? 26 : 24;
+
+  const longReason = buildFriendlyCardReason(prog);
+  const shortVariant = buildFriendlyCardShortReason(prog);
+
+  if (preferSingleLine) {
+    // 1. Check if full reason fits in 1 line
+    let lines = wrapText(ctx, longReason, maxWidth, fontSize, fontFamily);
+    if (lines.length === 1) {
+      return { lines, fontSize };
+    }
+    // 2. Check if short reason fits in 1 line
+    lines = wrapText(ctx, shortVariant, maxWidth, fontSize, fontFamily);
+    if (lines.length === 1) {
+      return { lines, fontSize };
+    }
+    // 3. Try shrinking fontSize down to floorSize for 1 line
+    for (let s = fontSize - 1; s >= floorSize; s--) {
+      lines = wrapText(ctx, shortVariant, maxWidth, s, fontFamily);
+      if (lines.length === 1) {
+        return { lines, fontSize: s };
       }
     }
   }
 
-  if (currentLine && lines.length < maxLines - 1) {
-    lines.push(currentLine);
-    currentLine = '';
+  // Multi-line (up to 2 lines per Prompt N Section 3)
+  let lines = wrapText(ctx, longReason, maxWidth, fontSize, fontFamily);
+  if (lines.length <= 2 && !preferSingleLine) {
+    return { lines, fontSize };
   }
 
-  // Fill the final line
-  const remainingWords = words.slice(wordIndex);
-  let lastLine = '';
-  for (let i = 0; i < remainingWords.length; i++) {
-    const candidate = lastLine ? `${lastLine} ${remainingWords[i]}` : remainingWords[i];
-    const isLast = i === remainingWords.length - 1;
-    const testText = isLast ? candidate : `${candidate}…`;
-    const testWidth = measureTextWidth(ctx, testText, finalSize, isPixel);
+  lines = wrapText(ctx, shortVariant, maxWidth, fontSize, fontFamily);
+  if (lines.length <= (preferSingleLine ? 1 : 2)) {
+    return { lines, fontSize };
+  }
 
-    if (testWidth <= maxWidth) {
-      lastLine = candidate;
-    } else {
-      lastLine = `${lastLine}…`;
-      break;
+  const firstClauseMatch = longReason.match(/^(Kenapa cocok:\s*[^,;]+)[,;]/i);
+  if (firstClauseMatch) {
+    const clauseText = `${firstClauseMatch[1].trim()}.`;
+    lines = wrapText(ctx, clauseText, maxWidth, fontSize, fontFamily);
+    if (lines.length <= (preferSingleLine ? 1 : 2)) {
+      return { lines, fontSize };
     }
   }
 
-  if (lastLine) {
-    lines.push(lastLine);
+  for (let s = fontSize - 1; s >= floorSize; s--) {
+    lines = wrapText(ctx, shortVariant, maxWidth, s, fontFamily);
+    if (lines.length <= (preferSingleLine ? 1 : 2)) {
+      return { lines, fontSize: s };
+    }
   }
 
-  return { fontSize: finalSize, lines };
+  // If preferSingleLine could not fit in 1 line at floorSize, wrap to <= 2 lines at floorSize
+  lines = wrapText(ctx, shortVariant, maxWidth, floorSize, fontFamily);
+  if (lines.length <= 2) {
+    return { lines, fontSize: floorSize };
+  }
+
+  return { lines: lines.slice(0, 2), fontSize: floorSize };
+}
+
+/**
+ * Deterministic description summarizer (Prompt N Section 3).
+ * Slices official ringkasan at sentence and clause boundaries.
+ * Guarantees output is a true subsequence/substring of source without AI hallucination or "...".
+ */
+export interface SummarizeDescriptionOptions {
+  maxLines: number;
+  maxWidth: number;
+  fontSize: number;
+  fontFamily?: string;
+  ctx?: CanvasRenderingContext2D | null;
+  programAbbr?: string;
+  firstSentenceOnly?: boolean;
+}
+
+export function summarizeDescription(
+  text: string,
+  options: SummarizeDescriptionOptions
+): { summary: string; lines: string[] } {
+  const {
+    maxLines,
+    maxWidth,
+    fontSize,
+    fontFamily = '"Geist Sans", sans-serif',
+    ctx = null,
+    programAbbr = '',
+    firstSentenceOnly = false,
+  } = options;
+
+  if (!text || maxLines <= 0) return { summary: '', lines: [] };
+
+  const normalized = text.replace(/\s+/g, ' ').trim();
+  const sentences = normalized.match(/[^.!?]+[.!?]+/g)?.map((s) => s.trim()) || [normalized];
+  const s1 = sentences[0];
+
+  // If firstSentenceOnly requested by ladder
+  if (firstSentenceOnly) {
+    const lines1 = wrapText(ctx, s1, maxWidth, fontSize, fontFamily);
+    if (lines1.length <= maxLines) {
+      return { summary: s1, lines: lines1 };
+    }
+  } else {
+    // Check if s1 fits
+    const lines1 = wrapText(ctx, s1, maxWidth, fontSize, fontFamily);
+    if (lines1.length <= maxLines) {
+      if (sentences.length > 1) {
+        const candidate = `${s1} ${sentences[1]}`;
+        const lines2 = wrapText(ctx, candidate, maxWidth, fontSize, fontFamily);
+        if (lines2.length <= maxLines) {
+          return { summary: candidate, lines: lines2 };
+        }
+      }
+      return { summary: s1, lines: lines1 };
+    }
+  }
+
+  // Try removing non-abbreviation parentheticals
+  const s1Clean = s1
+    .replace(/\s*\([^)]*\)/g, (match) => {
+      if (programAbbr && match.toUpperCase().includes(programAbbr.toUpperCase())) return match;
+      return '';
+    })
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const linesClean = wrapText(ctx, s1Clean, maxWidth, fontSize, fontFamily);
+  if (linesClean.length <= maxLines) {
+    return { summary: s1Clean, lines: linesClean };
+  }
+
+  // Cut at clause boundaries: ", ", " dan ", " serta ", " yang ", "; "
+  const boundaries = [', ', ' dan ', ' serta ', ' yang ', '; '];
+  let bestCandidate = '';
+  let bestLines: string[] = [];
+
+  for (let i = s1Clean.length - 1; i >= 10; i--) {
+    for (const b of boundaries) {
+      if (s1Clean.slice(i).startsWith(b)) {
+        const candidate = `${s1Clean.slice(0, i).trim().replace(/[,;\s]+$/, '')}.`;
+        const candLines = wrapText(ctx, candidate, maxWidth, fontSize, fontFamily);
+        if (candLines.length <= maxLines) {
+          bestCandidate = candidate;
+          bestLines = candLines;
+          break;
+        }
+      }
+    }
+    if (bestCandidate) break;
+  }
+
+  if (bestCandidate) {
+    return { summary: bestCandidate, lines: bestLines };
+  }
+
+  // Clean word boundary cut ending in period if necessary
+  const words = s1Clean.split(/\s+/);
+  for (let count = words.length - 1; count >= 1; count--) {
+    const candidate = `${words.slice(0, count).join(' ').replace(/[,;\s]+$/, '')}.`;
+    const candLines = wrapText(ctx, candidate, maxWidth, fontSize, fontFamily);
+    if (candLines.length <= maxLines) {
+      return { summary: candidate, lines: candLines };
+    }
+  }
+
+  const fallback = `${words[0]}.`;
+  return { summary: fallback, lines: [fallback] };
+}
+
+/**
+ * Shortens career prospect items to role part (cuts before " di " / " pada " / " —").
+ */
+export function shortenRole(item: string): string {
+  let role = item.trim();
+
+  // 1. Cut before qualifiers: ' di ', ' pada ', ' — ', ' - '
+  const cutMatch = role.match(/^(.*?)\s+(?:di|pada|—|-)\s+.*$/i);
+  if (cutMatch && cutMatch[1].trim().length >= 4) {
+    role = cutMatch[1].trim();
+  }
+
+  // 2. Remove parentheticals if present and non-empty
+  const parenMatch = role.match(/^(.*?)\s*\([^)]*\)\s*(.*)$/);
+  if (parenMatch) {
+    const candidate = `${parenMatch[1]} ${parenMatch[2]}`.replace(/\s+/g, ' ').trim();
+    if (candidate.length >= 4) {
+      role = candidate;
+    }
+  }
+
+  return role;
+}
+
+/**
+ * Formats at most 2 shortened career prospect items into <= 1 line.
+ * If 2 items exceed maxWidth, tries 1 item. If even 1 item exceeds, omits the line.
+ */
+export function formatProspectsLine(
+  ctx: CanvasRenderingContext2D | null | undefined,
+  prospectsArray: string[],
+  maxWidth: number,
+  fontSize: number,
+  fontFamily: string = '"Geist Sans", sans-serif'
+): string | undefined {
+  if (!prospectsArray || prospectsArray.length === 0) return undefined;
+
+  const shortened = prospectsArray.slice(0, 2).map(shortenRole);
+
+  // Try 2 items
+  if (shortened.length >= 2) {
+    const candidate2 = `Prospek: ${shortened[0]} · ${shortened[1]}`;
+    const w2 = measureTextWidth(ctx, candidate2, fontSize, fontFamily);
+    if (w2 <= maxWidth) {
+      return candidate2;
+    }
+  }
+
+  // Try 1 item
+  if (shortened.length >= 1) {
+    const candidate1 = `Prospek: ${shortened[0]}`;
+    const w1 = measureTextWidth(ctx, candidate1, fontSize, fontFamily);
+    if (w1 <= maxWidth) {
+      return candidate1;
+    }
+  }
+
+  return undefined;
 }
 
 // =============================================================================
-// Layout Engine: Pure Geometry Calculation
+// Layout Engine: Pure Geometry & Degradation Ladder
 // =============================================================================
 
 export function layoutCard(
@@ -365,107 +667,119 @@ export function layoutCard(
 function layoutStoryCard(data: CardData, ctx: CanvasRenderingContext2D | null): CardLayout {
   const width = 1080;
   const height = 1920;
-  const margin = 24;
-  const innerFrameInset = 8;
-  const innerFrameY = margin + innerFrameInset; // 32
-  const innerFrameBottom = height - innerFrameY; // 1888
-  const padX = margin;
-  const contentW = width - margin * 2; // 1032
+  const safe = getSafeRect(width, height);
 
   // 1. Disclaimer (Anchored at bottom, clearance >= 24px above inner frame bottom)
+  const innerFrameBottom = height - FRAME_INNER_POS; // 1888
   const disclaimerText = 'Hasil eksplorasi minat akademik — bukan tes psikologi resmi.';
   const disclaimerFontSize = 20; // Floor >= 20px
   const disclaimerH = 26;
   const disclaimerClearance = 28; // >= 24px
   const disclaimerY = innerFrameBottom - disclaimerClearance - disclaimerH; // 1888 - 28 - 26 = 1834
   const disclaimerBox: Rect = {
-    x: padX,
+    x: safe.x,
     y: disclaimerY,
-    w: contentW,
+    w: safe.w,
     h: disclaimerH,
   };
 
-  // 2. Checker Band: Directly above disclaimer across full content width, NEVER behind cards
+  // 2. Checker Band: Directly above disclaimer across full safe width
   const checkerH = 16;
   const checkerGap = 12;
   const checkerY = disclaimerY - checkerGap - checkerH; // 1834 - 12 - 16 = 1806
   const checkerBand: Rect = {
-    x: padX,
+    x: safe.x,
     y: checkerY,
-    w: contentW,
+    w: safe.w,
     h: checkerH,
   };
 
-  // 3. Footer Zone (QR & Contact)
-  const qrSize = 136;
-  const footerH = qrSize + 20;
+  // 3. Footer Zone (QR & Contact Persons)
+  const qrSize = 156; // >= 150px
+  const footerContactReady = isContactReady();
+  const contactLines: string[] = [];
+  if (footerContactReady) {
+    const cindy = CONTACTS.find((c) => c.name.toLowerCase().includes('cindy'));
+    const dian = CONTACTS.find((c) => c.name.toLowerCase().includes('dian'));
+    if (cindy) contactLines.push(`Kak ${cindy.name} · ${cindy.display}`);
+    if (dian) contactLines.push(`Kak ${dian.name} · ${dian.display}`);
+  } else {
+    console.warn('[canvasCardGenerator] SERADIP contacts are not ready in config, omitting contact lines');
+  }
+
+  const footerH = qrSize + (contactLines.length > 0 ? 56 : 20);
   const footerGap = 16;
-  const footerY = checkerY - footerGap - footerH; // 1806 - 16 - 156 = 1634
+  const footerY = checkerY - footerGap - footerH;
   const footerBox: Rect = {
-    x: padX,
+    x: safe.x,
     y: footerY,
-    w: contentW,
+    w: safe.w,
     h: footerH,
   };
   const qrRect: Rect = {
-    x: padX + 20,
+    x: safe.x + 20,
     y: footerY + 10,
     w: qrSize,
     h: qrSize,
   };
   const infoRect: Rect = {
-    x: qrRect.x + qrSize + 28,
-    y: footerY + 14,
-    w: contentW - (qrSize + 68),
-    h: qrSize,
+    x: qrRect.x + qrSize + 24,
+    y: footerY + 10,
+    w: safe.w - (qrSize + 64),
+    h: footerH - 20,
   };
 
-  // 4. Header Zone
-  const headerY = margin + 18;
-  const headerH = 156;
-  const logosPlateH = 68;
-  const logosPlateW = 340;
-  const logosPlate: Rect = {
-    x: padX + contentW - logosPlateW - 8,
-    y: headerY + 10,
-    w: logosPlateW,
-    h: logosPlateH,
-  };
+  // 4. Header Zone — 4 Logos (NO WHITE PLATE, equal visual height 64px)
+  const headerY = safe.y;
+  const logoH = 64;
+  const roadshowW = 76;
+  const instLogoW = 72;
+  const instLogoGap = 20;
+
+  const rightLogosTotalW = instLogoW * 3 + instLogoGap * 2; // 72*3 + 40 = 256
+  const rightLogosStartX = safe.x + safe.w - rightLogosTotalW;
 
   const logoItems: Rect[] = [
-    { x: logosPlate.x + 16, y: logosPlate.y + 2, w: 90, h: 64 },
-    { x: logosPlate.x + 124, y: logosPlate.y + 2, w: 90, h: 64 },
-    { x: logosPlate.x + 232, y: logosPlate.y + 2, w: 90, h: 64 },
+    // 0: Roadshow (Primary, leftmost)
+    { x: safe.x, y: headerY, w: roadshowW, h: logoH },
+    // 1: SERADIP
+    { x: rightLogosStartX, y: headerY, w: instLogoW, h: logoH },
+    // 2: Gema Saujana
+    { x: rightLogosStartX + instLogoW + instLogoGap, y: headerY, w: instLogoW, h: logoH },
+    // 3: UNDIP
+    { x: rightLogosStartX + (instLogoW + instLogoGap) * 2, y: headerY, w: instLogoW, h: logoH },
   ];
 
+  // Header Title, Event Name, Tagline
+  const titleY = headerY + logoH + 12;
+  const headerH = titleY + 76 - headerY;
   const headerBox: Rect = {
-    x: padX,
+    x: safe.x,
     y: headerY,
-    w: contentW,
+    w: safe.w,
     h: headerH,
   };
 
-  // 5. Participant Info Plate
-  const participantY = headerY + headerH + 12;
-  const participantH = 88;
+  // 5. STAGE CLEAR Banner (starts >= GAP_BLOCK below tagline)
+  const bannerY = headerY + headerH + GAP_BLOCK;
+  const bannerH = 82; // 2 lines: "STAGE CLEAR" (22px) + "Profil: ..." (18px) + padding
   const participantBox: Rect = {
-    x: padX,
-    y: participantY,
-    w: contentW,
-    h: participantH,
+    x: safe.x,
+    y: bannerY,
+    w: safe.w,
+    h: bannerH,
   };
 
-  // 6. RIASEC Pixel Bars ("Sebaran minatmu")
-  const riasecY = participantY + participantH + 14;
-  const riasecH = 154; // <= 220px
+  // 6. RIASEC Pixel Bars ("Sebaran minatmu") (starts >= GAP_BLOCK below banner)
+  const riasecY = bannerY + bannerH + GAP_BLOCK;
+  const riasecH = 224;
   const riasecBox: Rect = {
-    x: padX,
+    x: safe.x,
     y: riasecY,
-    w: contentW,
+    w: safe.w,
     h: riasecH,
   };
 
-  // Build 6 RIASEC bars
   const riasecCodes = ['R', 'I', 'A', 'S', 'E', 'C'];
   const riasecLabels: Record<string, string> = {
     R: 'Realistik',
@@ -477,17 +791,30 @@ function layoutStoryCard(data: CardData, ctx: CanvasRenderingContext2D | null): 
   };
   const topCodes = new Set((data.topRiasec || []).slice(0, 3).map((r) => r.code));
   const scoreMap = new Map<string, number>();
-  (data.allRiasec || data.topRiasec || []).forEach((r) => scoreMap.set(r.code, r.score));
 
-  const barH = 14;
-  const barSpacing = 20;
-  const barStartY = riasecY + 36;
+  if (data.allRiasec && data.allRiasec.length > 0) {
+    data.allRiasec.forEach((r) => scoreMap.set(r.code, r.score));
+  } else if (data.topRiasec && data.topRiasec.length > 0) {
+    data.topRiasec.forEach((r) => scoreMap.set(r.code, r.score));
+  }
+
+  const topScores = (data.topRiasec || []).map((r) => r.score);
+  const minTopScore = topScores.length > 0 ? Math.min(...topScores) : 50;
+
+  const barH = 22;
+  const barSpacing = 30;
+  const barStartY = riasecY + 38;
   const riasecBarsList = riasecCodes.map((code, idx) => {
-    const score = scoreMap.get(code) || (topCodes.has(code) ? 80 - idx * 5 : 45 - idx * 2);
-    const rowY = barStartY + idx * barSpacing;
+    let score = scoreMap.get(code);
     const isTop = topCodes.has(code);
-    const labelW = 140;
-    const maxBarW = contentW - labelW - 120;
+
+    if (score === undefined) {
+      score = isTop ? 80 - idx * 5 : Math.max(5, Math.floor(minTopScore * 0.5 - idx * 2));
+    }
+
+    const rowY = barStartY + idx * barSpacing;
+    const labelW = 200;
+    const maxBarW = safe.w - labelW - 140;
     const barW = Math.max(16, (score / 100) * maxBarW);
 
     return {
@@ -495,93 +822,82 @@ function layoutStoryCard(data: CardData, ctx: CanvasRenderingContext2D | null): 
       label: riasecLabels[code] || code,
       score,
       isTop,
-      rect: { x: padX + 16, y: rowY, w: contentW - 32, h: barH },
-      barRect: { x: padX + 16 + labelW, y: rowY + 1, w: barW, h: barH - 2 },
+      rect: { x: safe.x + 16, y: rowY, w: safe.w - 32, h: barH },
+      barRect: { x: safe.x + 16 + labelW, y: rowY + 3, w: barW, h: barH - 6 },
     };
   });
 
-  // 7. Top 3 Program Cards (Stacked between RIASEC bars and Footer)
-  const cardsStartY = riasecY + riasecH + 16;
+  // 7. Program Cards Stack (starts >= GAP_BLOCK below RIASEC block)
+  const cardsStartY = riasecY + riasecH + GAP_BLOCK;
   const availableCardsH = footerY - cardsStartY - 16;
   const cardCount = Math.max(1, Math.min(3, data.topPrograms.length || 1));
-  const cardGap = 16;
-  const totalGaps = (cardCount - 1) * cardGap;
-  const cardH = Math.floor((availableCardsH - totalGaps) / cardCount);
+  const totalGaps = (cardCount - 1) * GAP_CARD;
+
+  // Run degradation ladder
+  const ladderResult = evaluateCardsLadder({
+    format: 'story',
+    programs: (data.topPrograms || []).slice(0, 3),
+    availableH: availableCardsH,
+    cardCount,
+    totalGaps,
+    contentW: safe.w,
+    padCard: PAD_CARD,
+    ctx,
+  });
+
+  const cardH = ladderResult.cardH;
   const cardsBox: Rect = {
-    x: padX,
+    x: safe.x,
     y: cardsStartY,
-    w: contentW,
+    w: safe.w,
     h: cardCount * cardH + totalGaps,
   };
 
   const badgeSize = 64; // Fixed square >= 12px padding
-  const textLeftX = padX + 24 + badgeSize + 20; // 24 + 64 + 20 = 108
+  const textLeftX = safe.x + PAD_CARD + badgeSize + 20;
 
-  const cardsList: CardItemLayout[] = (data.topPrograms || []).slice(0, 3).map((prog, idx) => {
-    const cardY = cardsStartY + idx * (cardH + cardGap);
+  const cardsList: CardItemLayout[] = ladderResult.cards.map((c, idx) => {
+    const cardY = cardsStartY + idx * (cardH + GAP_CARD);
     const rect: Rect = {
-      x: padX,
+      x: safe.x,
       y: cardY,
-      w: contentW,
+      w: safe.w,
       h: cardH,
     };
     const badgeRect: Rect = {
-      x: padX + 20,
-      y: cardY + 20,
+      x: safe.x + PAD_CARD,
+      y: cardY + PAD_CARD,
       w: badgeSize,
       h: badgeSize,
     };
 
-    const nameInitialSize = 28;
-    const nameFloor = 24; // Floor >= 24px
-    const maxNameW = contentW - (textLeftX - padX) - 150;
-    const nameFit = fitText(
-      ctx,
-      `${prog.degreeLevel} ${prog.name}`.toUpperCase(),
-      maxNameW,
-      2,
-      nameInitialSize,
-      nameFloor,
-      '"Press Start 2P"'
-    );
-
-    const reasonInitialSize = 26;
-    const reasonFloor = 24; // Floor >= 24px
-    const reasonText = buildFriendlyCardReason(prog);
-    const maxReasonW = contentW - (textLeftX - padX) - 32;
-    const reasonFit = fitText(
-      ctx,
-      reasonText,
-      maxReasonW,
-      2,
-      reasonInitialSize,
-      reasonFloor,
-      '"Geist Sans"'
-    );
-
     return {
-      rank: prog.rank || idx + 1,
-      facultyName: prog.facultyName || 'Universitas Diponegoro',
+      rank: c.item.rank || idx + 1,
+      programId: c.item.programId,
+      facultyName: c.item.facultyName || 'Universitas Diponegoro',
       rect,
       badgeRect,
       textLeftX,
-      nameRect: { x: textLeftX, y: cardY + 20, w: maxNameW, h: nameFit.lines.length * 32 },
-      nameFontSize: nameFit.fontSize,
-      nameLines: nameFit.lines,
-      facultyRect: { x: textLeftX, y: cardY + 24 + nameFit.lines.length * 32, w: maxNameW, h: 26 },
-      facultyFontSize: 22,
-      scoreRect: { x: padX + contentW - 140, y: cardY + 22, w: 120, h: 36 },
-      scoreText: formatCardScore(prog.score),
-      tierRect: { x: padX + contentW - 140, y: cardY + 62, w: 120, h: 28 },
-      tierText: prog.tier || 'TIER A',
-      reasonRect: {
-        x: textLeftX,
-        y: cardY + cardH - 18 - reasonFit.lines.length * 28,
-        w: maxReasonW,
-        h: reasonFit.lines.length * 28,
-      },
-      reasonFontSize: reasonFit.fontSize,
-      reasonLines: reasonFit.lines,
+      nameRect: { x: textLeftX, y: cardY + c.nameRelY, w: c.maxNameW, h: c.nameH },
+      nameFontSize: c.nameFontSize,
+      nameFontFamily: c.nameFontFamily,
+      nameLines: c.nameLines,
+      facultyRect: { x: textLeftX, y: cardY + c.facultyRelY, w: c.maxNameW, h: c.facultyH },
+      facultyFontSize: c.facultyFontSize,
+      scoreRect: { x: safe.x + safe.w - 160, y: cardY + PAD_CARD, w: 140, h: 36 },
+      scoreText: formatCardScore(c.item.score),
+      tierRect: { x: safe.x + safe.w - 160, y: cardY + PAD_CARD + 40, w: 140, h: 34 },
+      tierText: c.item.tier?.toUpperCase().startsWith('TIER') ? c.item.tier.toUpperCase() : `TIER ${c.item.tier || 'A'}`,
+      tierFontSize: 20,
+      descRect: c.descLines ? { x: textLeftX, y: cardY + c.descRelY, w: c.maxContentW, h: c.descH } : undefined,
+      descFontSize: c.descFontSize,
+      descLines: c.descLines,
+      prospectsRect: c.prospectsText ? { x: textLeftX, y: cardY + c.prospectsRelY, w: c.maxContentW, h: c.prospectsH } : undefined,
+      prospectsFontSize: c.prospectsFontSize,
+      prospectsText: c.prospectsText,
+      reasonRect: { x: textLeftX, y: cardY + c.reasonRelY, w: c.maxContentW, h: c.reasonH },
+      reasonFontSize: c.reasonFontSize,
+      reasonLines: c.reasonLines,
     };
   });
 
@@ -591,14 +907,14 @@ function layoutStoryCard(data: CardData, ctx: CanvasRenderingContext2D | null): 
     format: 'story',
     width,
     height,
-    margin,
-    innerFrameInset,
+    margin: CANVAS_MARGIN,
+    innerFrameInset: INNER_FRAME_INSET,
+    safe,
     header: {
       box: headerBox,
       brandTitle: THEME,
       subtitle: EVENT_NAME,
       tagline: TAGLINE,
-      logosPlate,
       logoItems,
     },
     participant: {
@@ -613,7 +929,9 @@ function layoutStoryCard(data: CardData, ctx: CanvasRenderingContext2D | null): 
     },
     programCards: {
       box: cardsBox,
+      gap: GAP_CARD,
       cards: cardsList,
+      ladderStep: ladderResult.step,
     },
     footer: {
       box: footerBox,
@@ -621,7 +939,8 @@ function layoutStoryCard(data: CardData, ctx: CanvasRenderingContext2D | null): 
       infoRect,
       ctaText: 'Pindai untuk Mulai Eksplorasi',
       urlText: SHORT_URL,
-      handleText: `@${INSTAGRAM.handle}`,
+      handleText: formatHandle(INSTAGRAM.handle),
+      contactLines,
     },
     checkerBand,
     disclaimer: {
@@ -633,6 +952,8 @@ function layoutStoryCard(data: CardData, ctx: CanvasRenderingContext2D | null): 
     },
     metrics: {
       deadSpace: Math.max(0, deadSpace),
+      descriptionsShown: ladderResult.descriptionsShown,
+      ladderStep: ladderResult.step,
     },
   };
 }
@@ -643,178 +964,175 @@ function layoutStoryCard(data: CardData, ctx: CanvasRenderingContext2D | null): 
 function layoutSquareCard(data: CardData, ctx: CanvasRenderingContext2D | null): CardLayout {
   const width = 1080;
   const height = 1080;
-  const margin = 24;
-  const innerFrameInset = 8;
-  const innerFrameY = margin + innerFrameInset; // 32
-  const innerFrameBottom = height - innerFrameY; // 1048
-  const padX = margin;
-  const contentW = width - margin * 2; // 1032
+  const safe = getSafeRect(width, height);
 
   // 1. Disclaimer (Anchored at bottom, clearance >= 24px above inner frame bottom)
+  const innerFrameBottom = height - FRAME_INNER_POS; // 1048
   const disclaimerText = 'Hasil eksplorasi minat akademik — bukan tes psikologi resmi.';
   const disclaimerFontSize = 20; // Floor >= 20px
-  const disclaimerH = 24;
-  const disclaimerClearance = 26; // >= 24px
-  const disclaimerY = innerFrameBottom - disclaimerClearance - disclaimerH; // 1048 - 26 - 24 = 998
+  const disclaimerH = 22;
+  const disclaimerClearance = 24; // >= 24px
+  const disclaimerY = innerFrameBottom - disclaimerClearance - disclaimerH; // 1048 - 24 - 22 = 1002
   const disclaimerBox: Rect = {
-    x: padX,
+    x: safe.x,
     y: disclaimerY,
-    w: contentW,
+    w: safe.w,
     h: disclaimerH,
   };
 
-  // 2. Checker Band: Directly above disclaimer across full content width, NEVER behind cards
-  const checkerH = 14;
-  const checkerGap = 10;
-  const checkerY = disclaimerY - checkerGap - checkerH; // 998 - 10 - 14 = 974
+  // 2. Checker Band: Directly above disclaimer across full safe width
+  const checkerH = 12;
+  const checkerGap = 6;
+  const checkerY = disclaimerY - checkerGap - checkerH; // 1002 - 6 - 12 = 984
   const checkerBand: Rect = {
-    x: padX,
+    x: safe.x,
     y: checkerY,
-    w: contentW,
+    w: safe.w,
     h: checkerH,
   };
 
-  // 3. Header Zone (Compact)
-  const headerY = margin + 14;
-  const headerH = 110;
-  const logosPlateH = 68;
-  const logosPlateW = 340;
-  const logosPlate: Rect = {
-    x: padX + contentW - logosPlateW - 8,
-    y: headerY + 6,
-    w: logosPlateW,
-    h: logosPlateH,
-  };
+  // 3. Footer Row (Compact QR & Contact Info)
+  const qrSize = 150; // >= 150px
+  const footerContactReady = isContactReady();
+  const contactLines: string[] = [];
+  if (footerContactReady) {
+    const cindy = CONTACTS.find((c) => c.name.toLowerCase().includes('cindy'));
+    const dian = CONTACTS.find((c) => c.name.toLowerCase().includes('dian'));
+    if (cindy) contactLines.push(`Kak ${cindy.name} · ${cindy.display}`);
+    if (dian) contactLines.push(`Kak ${dian.name} · ${dian.display}`);
+  } else {
+    console.warn('[canvasCardGenerator] SERADIP contacts are not ready in config, omitting contact lines');
+  }
 
-  const logoItems: Rect[] = [
-    { x: logosPlate.x + 16, y: logosPlate.y + 2, w: 90, h: 64 },
-    { x: logosPlate.x + 124, y: logosPlate.y + 2, w: 90, h: 64 },
-    { x: logosPlate.x + 232, y: logosPlate.y + 2, w: 90, h: 64 },
-  ];
-
-  const headerBox: Rect = {
-    x: padX,
-    y: headerY,
-    w: contentW,
-    h: headerH,
-  };
-
-  // 4. Participant & Interest Row
-  const participantY = headerY + headerH + 8;
-  const participantH = 54;
-  const participantBox: Rect = {
-    x: padX,
-    y: participantY,
-    w: contentW,
-    h: participantH,
-  };
-
-  // 5. Footer Row (Compact QR and Contact Info)
-  const qrSize = 108;
-  const footerH = qrSize + 12;
-  const footerGap = 12;
-  const footerY = checkerY - footerGap - footerH; // 974 - 12 - 120 = 842
+  const footerH = qrSize;
+  const footerGap = 8;
+  const footerY = checkerY - footerGap - footerH; // 984 - 8 - 150 = 826
   const footerBox: Rect = {
-    x: padX,
+    x: safe.x,
     y: footerY,
-    w: contentW,
+    w: safe.w,
     h: footerH,
   };
   const qrRect: Rect = {
-    x: padX + 16,
-    y: footerY + 6,
+    x: safe.x + 16,
+    y: footerY,
     w: qrSize,
     h: qrSize,
   };
   const infoRect: Rect = {
-    x: qrRect.x + qrSize + 24,
-    y: footerY + 8,
-    w: contentW - (qrSize + 56),
+    x: qrRect.x + qrSize + 20,
+    y: footerY,
+    w: safe.w - (qrSize + 52),
     h: qrSize,
   };
 
-  // 6. Top 3 Program Cards (Stacked in middle zone)
-  const cardsStartY = participantY + participantH + 12;
-  const availableCardsH = footerY - cardsStartY - 12;
+  // 4. Header Zone — 4 Logos (NO WHITE PLATE, equal visual height 64px)
+  const headerY = safe.y;
+  const logoH = 64;
+  const roadshowW = 76;
+  const instLogoW = 72;
+  const instLogoGap = 16;
+
+  const rightLogosTotalW = instLogoW * 3 + instLogoGap * 2; // 72*3 + 32 = 248
+  const rightLogosStartX = safe.x + safe.w - rightLogosTotalW;
+
+  const logoItems: Rect[] = [
+    { x: safe.x, y: headerY, w: roadshowW, h: logoH },
+    { x: rightLogosStartX, y: headerY, w: instLogoW, h: logoH },
+    { x: rightLogosStartX + instLogoW + instLogoGap, y: headerY, w: instLogoW, h: logoH },
+    { x: rightLogosStartX + (instLogoW + instLogoGap) * 2, y: headerY, w: instLogoW, h: logoH },
+  ];
+
+  const titleY = headerY + logoH + 6;
+  const headerH = titleY + 52 - headerY; // total header height
+  const headerBox: Rect = {
+    x: safe.x,
+    y: headerY,
+    w: safe.w,
+    h: headerH,
+  };
+
+  // 5. STAGE CLEAR Banner (starts >= GAP_BLOCK below tagline)
+  const bannerY = headerY + headerH + GAP_BLOCK;
+  const bannerH = 58; // 2 lines: "STAGE CLEAR" (18px) + "Profil: ..." (16px) + padding
+  const participantBox: Rect = {
+    x: safe.x,
+    y: bannerY,
+    w: safe.w,
+    h: bannerH,
+  };
+
+  // 6. Top 3 Program Cards (starts >= GAP_BLOCK below STAGE CLEAR banner)
+  const cardsStartY = bannerY + bannerH + GAP_BLOCK;
+  const availableCardsH = footerY - cardsStartY - 8;
   const cardCount = Math.max(1, Math.min(3, data.topPrograms.length || 1));
-  const cardGap = 12;
-  const totalGaps = (cardCount - 1) * cardGap;
-  const cardH = Math.floor((availableCardsH - totalGaps) / cardCount);
+  const totalGaps = (cardCount - 1) * GAP_CARD;
+
+  // Run degradation ladder
+  const ladderResult = evaluateCardsLadder({
+    format: 'square',
+    programs: (data.topPrograms || []).slice(0, 3),
+    availableH: availableCardsH,
+    cardCount,
+    totalGaps,
+    contentW: safe.w,
+    padCard: 12,
+    ctx,
+  });
+
+  const cardH = ladderResult.cardH;
   const cardsBox: Rect = {
-    x: padX,
+    x: safe.x,
     y: cardsStartY,
-    w: contentW,
+    w: safe.w,
     h: cardCount * cardH + totalGaps,
   };
 
-  const badgeSize = 56; // Fixed square >= 12px padding
-  const textLeftX = padX + 20 + badgeSize + 18;
+  const badgeSize = 56;
+  const textLeftX = safe.x + 14 + badgeSize + 16;
 
-  const cardsList: CardItemLayout[] = (data.topPrograms || []).slice(0, 3).map((prog, idx) => {
-    const cardY = cardsStartY + idx * (cardH + cardGap);
+  const cardsList: CardItemLayout[] = ladderResult.cards.map((c, idx) => {
+    const cardY = cardsStartY + idx * (cardH + GAP_CARD);
     const rect: Rect = {
-      x: padX,
+      x: safe.x,
       y: cardY,
-      w: contentW,
+      w: safe.w,
       h: cardH,
     };
     const badgeRect: Rect = {
-      x: padX + 16,
-      y: cardY + 16,
+      x: safe.x + 14,
+      y: cardY + 14,
       w: badgeSize,
       h: badgeSize,
     };
 
-    const nameInitialSize = 26;
-    const nameFloor = 24; // Floor >= 24px
-    const maxNameW = contentW - (textLeftX - padX) - 150;
-    const nameFit = fitText(
-      ctx,
-      `${prog.degreeLevel} ${prog.name}`.toUpperCase(),
-      maxNameW,
-      1,
-      nameInitialSize,
-      nameFloor,
-      '"Press Start 2P"'
-    );
-
-    const reasonInitialSize = 24;
-    const reasonFloor = 24; // Floor >= 24px
-    const reasonText = buildFriendlyCardReason(prog);
-    const maxReasonW = contentW - (textLeftX - padX) - 30;
-    const reasonFit = fitText(
-      ctx,
-      reasonText,
-      maxReasonW,
-      1,
-      reasonInitialSize,
-      reasonFloor,
-      '"Geist Sans"'
-    );
-
     return {
-      rank: prog.rank || idx + 1,
-      facultyName: prog.facultyName || 'Universitas Diponegoro',
+      rank: c.item.rank || idx + 1,
+      programId: c.item.programId,
+      facultyName: c.item.facultyName || 'Universitas Diponegoro',
       rect,
       badgeRect,
       textLeftX,
-      nameRect: { x: textLeftX, y: cardY + 16, w: maxNameW, h: 28 },
-      nameFontSize: nameFit.fontSize,
-      nameLines: nameFit.lines,
-      facultyRect: { x: textLeftX, y: cardY + 48, w: maxNameW, h: 24 },
-      facultyFontSize: 22,
-      scoreRect: { x: padX + contentW - 140, y: cardY + 16, w: 120, h: 32 },
-      scoreText: formatCardScore(prog.score),
-      tierRect: { x: padX + contentW - 140, y: cardY + 52, w: 120, h: 26 },
-      tierText: prog.tier || 'TIER A',
-      reasonRect: {
-        x: textLeftX,
-        y: cardY + cardH - 14 - reasonFit.lines.length * 24,
-        w: maxReasonW,
-        h: reasonFit.lines.length * 24,
-      },
-      reasonFontSize: reasonFit.fontSize,
-      reasonLines: reasonFit.lines,
+      nameRect: { x: textLeftX, y: cardY + c.nameRelY, w: c.maxNameW, h: c.nameH },
+      nameFontSize: c.nameFontSize,
+      nameFontFamily: c.nameFontFamily,
+      nameLines: c.nameLines,
+      facultyRect: { x: textLeftX, y: cardY + c.facultyRelY, w: c.maxNameW, h: c.facultyH },
+      facultyFontSize: c.facultyFontSize,
+      scoreRect: { x: safe.x + safe.w - 150, y: cardY + 14, w: 130, h: 32 },
+      scoreText: formatCardScore(c.item.score),
+      tierRect: { x: safe.x + safe.w - 150, y: cardY + 50, w: 130, h: 30 },
+      tierText: c.item.tier?.toUpperCase().startsWith('TIER') ? c.item.tier.toUpperCase() : `TIER ${c.item.tier || 'A'}`,
+      tierFontSize: 20,
+      descRect: c.descLines ? { x: textLeftX, y: cardY + c.descRelY, w: c.maxContentW, h: c.descH } : undefined,
+      descFontSize: c.descFontSize,
+      descLines: c.descLines,
+      prospectsRect: c.prospectsText ? { x: textLeftX, y: cardY + c.prospectsRelY, w: c.maxContentW, h: c.prospectsH } : undefined,
+      prospectsFontSize: c.prospectsFontSize,
+      prospectsText: c.prospectsText,
+      reasonRect: { x: textLeftX, y: cardY + c.reasonRelY, w: c.maxContentW, h: c.reasonH },
+      reasonFontSize: c.reasonFontSize,
+      reasonLines: c.reasonLines,
     };
   });
 
@@ -824,14 +1142,14 @@ function layoutSquareCard(data: CardData, ctx: CanvasRenderingContext2D | null):
     format: 'square',
     width,
     height,
-    margin,
-    innerFrameInset,
+    margin: CANVAS_MARGIN,
+    innerFrameInset: INNER_FRAME_INSET,
+    safe,
     header: {
       box: headerBox,
       brandTitle: THEME,
       subtitle: EVENT_NAME,
       tagline: TAGLINE,
-      logosPlate,
       logoItems,
     },
     participant: {
@@ -842,7 +1160,9 @@ function layoutSquareCard(data: CardData, ctx: CanvasRenderingContext2D | null):
     },
     programCards: {
       box: cardsBox,
+      gap: GAP_CARD,
       cards: cardsList,
+      ladderStep: ladderResult.step,
     },
     footer: {
       box: footerBox,
@@ -850,7 +1170,8 @@ function layoutSquareCard(data: CardData, ctx: CanvasRenderingContext2D | null):
       infoRect,
       ctaText: 'Pindai untuk Mulai Eksplorasi',
       urlText: SHORT_URL,
-      handleText: `@${INSTAGRAM.handle}`,
+      handleText: formatHandle(INSTAGRAM.handle),
+      contactLines,
     },
     checkerBand,
     disclaimer: {
@@ -862,6 +1183,8 @@ function layoutSquareCard(data: CardData, ctx: CanvasRenderingContext2D | null):
     },
     metrics: {
       deadSpace: Math.max(0, deadSpace),
+      descriptionsShown: ladderResult.descriptionsShown,
+      ladderStep: ladderResult.step,
     },
   };
 }
@@ -873,72 +1196,89 @@ function layoutSquareCard(data: CardData, ctx: CanvasRenderingContext2D | null):
 function layoutLandscapeCard(data: CardData, ctx: CanvasRenderingContext2D | null): CardLayout {
   const width = 1920;
   const height = 1080;
-  const margin = 24;
-  const innerFrameInset = 8;
-  const innerFrameY = margin + innerFrameInset; // 32
-  const innerFrameBottom = height - innerFrameY; // 1048
-  const padX = margin;
-  const contentW = width - margin * 2; // 1872
+  const safe = getSafeRect(width, height);
 
   // 1. Disclaimer (Anchored at bottom, clearance >= 24px above inner frame bottom)
+  const innerFrameBottom = height - FRAME_INNER_POS; // 1048
   const disclaimerText = 'Hasil eksplorasi minat akademik — bukan tes psikologi resmi.';
   const disclaimerFontSize = 24; // Landscape floor >= 24px
-  const disclaimerH = 28;
+  const disclaimerH = 26;
   const disclaimerClearance = 28; // >= 24px
-  const disclaimerY = innerFrameBottom - disclaimerClearance - disclaimerH; // 1048 - 28 - 28 = 992
+  const disclaimerY = innerFrameBottom - disclaimerClearance - disclaimerH; // 1048 - 28 - 26 = 994
   const disclaimerBox: Rect = {
-    x: padX,
+    x: safe.x,
     y: disclaimerY,
-    w: contentW,
+    w: safe.w,
     h: disclaimerH,
   };
 
-  // 2. Checker Band: Directly above disclaimer across full content width, NEVER behind cards
-  const checkerH = 16;
-  const checkerGap = 12;
-  const checkerY = disclaimerY - checkerGap - checkerH; // 992 - 12 - 16 = 964
+  // 2. Checker Band: Directly above disclaimer across full safe width
+  const checkerH = 14;
+  const checkerGap = 10;
+  const checkerY = disclaimerY - checkerGap - checkerH; // 994 - 10 - 14 = 970
   const checkerBand: Rect = {
-    x: padX,
+    x: safe.x,
     y: checkerY,
-    w: contentW,
+    w: safe.w,
     h: checkerH,
   };
 
   // Target bottom for both left and right columns to align within ±8px
-  const columnTargetBottomY = checkerY - 14; // 950
+  const columnTargetBottomY = checkerY - 14; // 956
 
-  // Column Dimensions
-  const leftColW = 760;
-  const colGap = 44;
-  const rightColX = padX + leftColW + colGap; // 24 + 760 + 44 = 828
-  const rightColW = contentW - leftColW - colGap; // 1872 - 760 - 44 = 1068
-  const startY = margin + 18; // 42
+  // Column Dimensions (Prompt N Section 4: 40% / 60% minus gutter 40px)
+  const gutter = 40;
+  const availableW = safe.w - gutter; // 1808 - 40 = 1768
+  const leftColW = Math.round(0.40 * availableW); // 707
+  const rightColW = availableW - leftColW; // 1061
+  const rightColX = safe.x + leftColW + gutter; // 56 + 707 + 40 = 803
 
   // LEFT COLUMN ---------------------------------------------------------------
-  // 1. Brand Header
-  const headerH = 120;
+  // 1. Brand Header with 4 Logos (NO WHITE PLATE, equal visual height 72px)
+  const startY = safe.y;
+  const logoH = 72;
+  const roadshowW = 84;
+  const instLogoW = 76;
+  const instLogoGap = 16;
+
+  const rightLogosTotalW = instLogoW * 3 + instLogoGap * 2; // 76*3 + 32 = 260
+  const rightLogosStartX = safe.x + leftColW - rightLogosTotalW;
+
+  const logoItems: Rect[] = [
+    // 0: Roadshow (Primary, largest, leftmost)
+    { x: safe.x, y: startY, w: roadshowW, h: logoH },
+    // 1: SERADIP
+    { x: rightLogosStartX, y: startY, w: instLogoW, h: logoH },
+    // 2: Gema Saujana
+    { x: rightLogosStartX + instLogoW + instLogoGap, y: startY, w: instLogoW, h: logoH },
+    // 3: UNDIP
+    { x: rightLogosStartX + (instLogoW + instLogoGap) * 2, y: startY, w: instLogoW, h: logoH },
+  ];
+
+  const titleY = startY + logoH + 10;
+  const headerH = titleY + 68 - startY;
   const headerBox: Rect = {
-    x: padX,
+    x: safe.x,
     y: startY,
     w: leftColW,
     h: headerH,
   };
 
-  // 2. Participant Ribbon
-  const participantY = startY + headerH + 12;
-  const participantH = 68;
+  // 2. STAGE CLEAR Banner (starts >= GAP_BLOCK below tagline)
+  const bannerY = startY + headerH + GAP_BLOCK;
+  const bannerH = 76; // 2 lines: "STAGE CLEAR" (22px) + "Profil: ..." (18px)
   const participantBox: Rect = {
-    x: padX,
-    y: participantY,
+    x: safe.x,
+    y: bannerY,
     w: leftColW,
-    h: participantH,
+    h: bannerH,
   };
 
-  // 3. RIASEC Bars ("Sebaran minatmu")
-  const riasecY = participantY + participantH + 12;
-  const riasecH = 154; // <= 220px
+  // 3. RIASEC Bars ("Sebaran minatmu") (starts >= GAP_BLOCK below banner)
+  const riasecY = bannerY + bannerH + GAP_BLOCK;
+  const riasecH = 210;
   const riasecBox: Rect = {
-    x: padX,
+    x: safe.x,
     y: riasecY,
     w: leftColW,
     h: riasecH,
@@ -955,17 +1295,30 @@ function layoutLandscapeCard(data: CardData, ctx: CanvasRenderingContext2D | nul
   };
   const topCodes = new Set((data.topRiasec || []).slice(0, 3).map((r) => r.code));
   const scoreMap = new Map<string, number>();
-  (data.allRiasec || data.topRiasec || []).forEach((r) => scoreMap.set(r.code, r.score));
 
-  const barH = 14;
-  const barSpacing = 20;
+  if (data.allRiasec && data.allRiasec.length > 0) {
+    data.allRiasec.forEach((r) => scoreMap.set(r.code, r.score));
+  } else if (data.topRiasec && data.topRiasec.length > 0) {
+    data.topRiasec.forEach((r) => scoreMap.set(r.code, r.score));
+  }
+
+  const topScores = (data.topRiasec || []).map((r) => r.score);
+  const minTopScore = topScores.length > 0 ? Math.min(...topScores) : 50;
+
+  const barH = 22;
+  const barSpacing = 28;
   const barStartY = riasecY + 36;
   const riasecBarsList = riasecCodes.map((code, idx) => {
-    const score = scoreMap.get(code) || (topCodes.has(code) ? 80 - idx * 5 : 45 - idx * 2);
-    const rowY = barStartY + idx * barSpacing;
+    let score = scoreMap.get(code);
     const isTop = topCodes.has(code);
-    const labelW = 140;
-    const maxBarW = leftColW - labelW - 110;
+
+    if (score === undefined) {
+      score = isTop ? 80 - idx * 5 : Math.max(5, Math.floor(minTopScore * 0.5 - idx * 2));
+    }
+
+    const rowY = barStartY + idx * barSpacing;
+    const labelW = 180;
+    const maxBarW = leftColW - labelW - 130;
     const barW = Math.max(16, (score / 100) * maxBarW);
 
     return {
@@ -973,71 +1326,88 @@ function layoutLandscapeCard(data: CardData, ctx: CanvasRenderingContext2D | nul
       label: riasecLabels[code] || code,
       score,
       isTop,
-      rect: { x: padX + 16, y: rowY, w: leftColW - 32, h: barH },
-      barRect: { x: padX + 16 + labelW, y: rowY + 1, w: barW, h: barH - 2 },
+      rect: { x: safe.x + 16, y: rowY, w: leftColW - 32, h: barH },
+      barRect: { x: safe.x + 16 + labelW, y: rowY + 3, w: barW, h: barH - 6 },
     };
   });
 
-  // 4. Dominant Faculty Chips (if available)
-  const facultyChipsY = riasecY + riasecH + 12;
-  const facultyChipsH = 74;
+  // 4. Dominant Faculty Chips (text >= 20px, measured chip widths, wrap to 2 rows if needed)
+  const facultyChipsY = riasecY + riasecH + 14;
+  const rawChips = (data.topFaculties || []).slice(0, 2);
+  const chipFont = 20; // Prompt N Section 4: text >= 20px
+  let chipsYPos = facultyChipsY + 28;
+  let chipsCurX = safe.x + 16;
+  let chipsRowHeight = 40;
+  const maxChipsRowW = leftColW - 32;
+
+  const measuredChips = rawChips.map((fac) => {
+    const scoreStr = formatCardScore(fac.score);
+    const nameW = measureTextWidth(ctx, fac.name, chipFont, '"Geist Sans", sans-serif', 'bold');
+    const scoreW = measureTextWidth(ctx, scoreStr, chipFont, '"Geist Mono", monospace', 'bold');
+    const chipW = Math.min(maxChipsRowW, Math.max(160, Math.round(nameW + scoreW + 36)));
+
+    // Check if wraps to second row
+    if (chipsCurX + chipW > safe.x + 16 + maxChipsRowW && chipsCurX > safe.x + 16) {
+      chipsCurX = safe.x + 16;
+      chipsYPos += chipsRowHeight + 8;
+    }
+
+    const chipRect: Rect = {
+      x: chipsCurX,
+      y: chipsYPos,
+      w: chipW,
+      h: chipsRowHeight,
+    };
+    chipsCurX += chipW + 12;
+
+    return {
+      name: fac.name,
+      score: scoreStr,
+      rect: chipRect,
+    };
+  });
+
+  const facultyChipsH = (chipsYPos + chipsRowHeight) - facultyChipsY;
   const facultyChipsBox: Rect = {
-    x: padX,
+    x: safe.x,
     y: facultyChipsY,
     w: leftColW,
     h: facultyChipsH,
   };
-  const facultyChips = (data.topFaculties || []).slice(0, 2).map((fac, idx) => {
-    const chipW = Math.floor((leftColW - 32 - 12) / 2);
-    return {
-      name: fac.name,
-      score: formatCardScore(fac.score),
-      rect: {
-        x: padX + 16 + idx * (chipW + 12),
-        y: facultyChipsY + 30,
-        w: chipW,
-        h: 36,
-      },
-    };
-  });
 
-  // 5. Institutional Logos Plate (Spans between faculty chips and footer in left column, height >= 72px)
-  const logosPlateY = facultyChipsY + facultyChipsH + 12;
-  const logosPlateH = 84;
-  const logosPlateW = leftColW - 32;
-  const logosPlate: Rect = {
-    x: padX + 16,
-    y: logosPlateY,
-    w: logosPlateW,
-    h: logosPlateH,
-  };
-  const logoSlotW = Math.floor((logosPlateW - 64) / 3);
-  const logoItems: Rect[] = [
-    { x: logosPlate.x + 16, y: logosPlate.y + 8, w: logoSlotW, h: 68 },
-    { x: logosPlate.x + 32 + logoSlotW, y: logosPlate.y + 8, w: logoSlotW, h: 68 },
-    { x: logosPlate.x + 48 + logoSlotW * 2, y: logosPlate.y + 8, w: logoSlotW, h: 68 },
-  ];
+  // 5. Left Column Footer (QR >= 220px, Contact Persons, URL, CTA strictly inside left column)
+  const qrSize = 224; // Landscape QR >= 220px
+  const footerContactReady = isContactReady();
+  const contactLines: string[] = [];
+  if (footerContactReady) {
+    const cindy = CONTACTS.find((c) => c.name.toLowerCase().includes('cindy'));
+    const dian = CONTACTS.find((c) => c.name.toLowerCase().includes('dian'));
+    if (cindy) contactLines.push(`Kak ${cindy.name} · ${cindy.display}`);
+    if (dian) contactLines.push(`Kak ${dian.name} · ${dian.display}`);
+  } else {
+    console.warn('[canvasCardGenerator] SERADIP contacts are not ready in config, omitting contact lines');
+  }
 
-  // 6. Left Column Footer (QR & Contact)
-  const footerY = logosPlateY + logosPlateH + 14;
+  const footerY = facultyChipsY + facultyChipsH + 16;
   const footerH = columnTargetBottomY - footerY;
-  const qrSize = 136;
   const footerBox: Rect = {
-    x: padX,
+    x: safe.x,
     y: footerY,
     w: leftColW,
     h: footerH,
   };
   const qrRect: Rect = {
-    x: padX + 20,
-    y: footerY + 12,
+    x: safe.x + 12,
+    y: footerY + Math.max(0, Math.floor((footerH - qrSize) / 2)),
     w: qrSize,
     h: qrSize,
   };
+
+  const infoW = leftColW - (qrSize + 44);
   const infoRect: Rect = {
-    x: qrRect.x + qrSize + 24,
-    y: footerY + 14,
-    w: leftColW - (qrSize + 64),
+    x: qrRect.x + qrSize + 20,
+    y: qrRect.y,
+    w: infoW,
     h: qrSize,
   };
 
@@ -1045,20 +1415,37 @@ function layoutLandscapeCard(data: CardData, ctx: CanvasRenderingContext2D | nul
   const leftDeadSpace = columnTargetBottomY - leftColBottom;
 
   // RIGHT COLUMN --------------------------------------------------------------
-  // 3 Program Cards stacked vertically to match columnTargetBottomY exactly
-  const rightHeaderH = 34;
-  const rightCardsStartY = startY + rightHeaderH + 12;
+  // 3 Program Cards stacked vertically, starting at same top as left column (SAFE.y = 56)
+  const rightCardsStartY = safe.y;
   const availableRightH = columnTargetBottomY - rightCardsStartY;
   const cardCount = Math.max(1, Math.min(3, data.topPrograms.length || 1));
-  const cardGap = 16;
-  const totalGaps = (cardCount - 1) * cardGap;
-  const cardH = Math.floor((availableRightH - totalGaps) / cardCount);
+  const totalGaps = (cardCount - 1) * GAP_CARD;
+
+  // Run degradation ladder for landscape
+  const ladderResult = evaluateCardsLadder({
+    format: 'landscape',
+    programs: (data.topPrograms || []).slice(0, 3),
+    availableH: availableRightH,
+    cardCount,
+    totalGaps,
+    contentW: rightColW,
+    padCard: PAD_CARD,
+    ctx,
+  });
+
+  const cardH = ladderResult.cardH;
+  const cardsBox: Rect = {
+    x: rightColX,
+    y: rightCardsStartY,
+    w: rightColW,
+    h: cardCount * cardH + totalGaps,
+  };
 
   const badgeSize = 64; // Fixed square >= 12px padding
-  const textLeftX = rightColX + 24 + badgeSize + 20;
+  const textLeftX = rightColX + PAD_CARD + badgeSize + 20;
 
-  const cardsList: CardItemLayout[] = (data.topPrograms || []).slice(0, 3).map((prog, idx) => {
-    const cardY = rightCardsStartY + idx * (cardH + cardGap);
+  const cardsList: CardItemLayout[] = ladderResult.cards.map((c, idx) => {
+    const cardY = rightCardsStartY + idx * (cardH + GAP_CARD);
     const rect: Rect = {
       x: rightColX,
       y: cardY,
@@ -1066,76 +1453,41 @@ function layoutLandscapeCard(data: CardData, ctx: CanvasRenderingContext2D | nul
       h: cardH,
     };
     const badgeRect: Rect = {
-      x: rightColX + 20,
-      y: cardY + 20,
+      x: rightColX + PAD_CARD,
+      y: cardY + PAD_CARD,
       w: badgeSize,
       h: badgeSize,
     };
 
-    const nameInitialSize = 30;
-    const nameFloor = 26; // Floor >= 26px
-    const maxNameW = rightColW - (textLeftX - rightColX) - 180;
-    const nameFit = fitText(
-      ctx,
-      `${prog.degreeLevel} ${prog.name}`.toUpperCase(),
-      maxNameW,
-      2,
-      nameInitialSize,
-      nameFloor,
-      '"Press Start 2P"'
-    );
-
-    const reasonInitialSize = 28;
-    const reasonFloor = 26; // Floor >= 26px
-    const reasonText = buildFriendlyCardReason(prog);
-    const maxReasonW = rightColW - (textLeftX - rightColX) - 36;
-    const reasonFit = fitText(
-      ctx,
-      reasonText,
-      maxReasonW,
-      2,
-      reasonInitialSize,
-      reasonFloor,
-      '"Geist Sans"'
-    );
-
     return {
-      rank: prog.rank || idx + 1,
-      facultyName: prog.facultyName || 'Universitas Diponegoro',
+      rank: c.item.rank || idx + 1,
+      programId: c.item.programId,
+      facultyName: c.item.facultyName || 'Universitas Diponegoro',
       rect,
       badgeRect,
       textLeftX,
-      nameRect: { x: textLeftX, y: cardY + 20, w: maxNameW, h: nameFit.lines.length * 34 },
-      nameFontSize: nameFit.fontSize,
-      nameLines: nameFit.lines,
-      facultyRect: {
-        x: textLeftX,
-        y: cardY + 24 + nameFit.lines.length * 34,
-        w: maxNameW,
-        h: 26,
-      },
-      facultyFontSize: 22,
-      scoreRect: { x: rightColX + rightColW - 170, y: cardY + 20, w: 150, h: 40 },
-      scoreText: formatCardScore(prog.score),
-      tierRect: { x: rightColX + rightColW - 170, y: cardY + 68, w: 150, h: 30 },
-      tierText: prog.tier || 'TIER S',
-      reasonRect: {
-        x: textLeftX,
-        y: cardY + cardH - 18 - reasonFit.lines.length * 30,
-        w: maxReasonW,
-        h: reasonFit.lines.length * 30,
-      },
-      reasonFontSize: reasonFit.fontSize,
-      reasonLines: reasonFit.lines,
+      nameRect: { x: textLeftX, y: cardY + c.nameRelY, w: c.maxNameW, h: c.nameH },
+      nameFontSize: c.nameFontSize,
+      nameFontFamily: c.nameFontFamily,
+      nameLines: c.nameLines,
+      facultyRect: { x: textLeftX, y: cardY + c.facultyRelY, w: c.maxNameW, h: c.facultyH },
+      facultyFontSize: c.facultyFontSize,
+      scoreRect: { x: rightColX + rightColW - 170, y: cardY + PAD_CARD, w: 150, h: 40 },
+      scoreText: formatCardScore(c.item.score),
+      tierRect: { x: rightColX + rightColW - 170, y: cardY + PAD_CARD + 44, w: 150, h: 34 },
+      tierText: c.item.tier?.toUpperCase().startsWith('TIER') ? c.item.tier.toUpperCase() : `TIER ${c.item.tier || 'A'}`,
+      tierFontSize: 20,
+      descRect: c.descLines ? { x: textLeftX, y: cardY + c.descRelY, w: c.maxContentW, h: c.descH } : undefined,
+      descFontSize: c.descFontSize,
+      descLines: c.descLines,
+      prospectsRect: c.prospectsText ? { x: textLeftX, y: cardY + c.prospectsRelY, w: c.maxContentW, h: c.prospectsH } : undefined,
+      prospectsFontSize: c.prospectsFontSize,
+      prospectsText: c.prospectsText,
+      reasonRect: { x: textLeftX, y: cardY + c.reasonRelY, w: c.maxContentW, h: c.reasonH },
+      reasonFontSize: c.reasonFontSize,
+      reasonLines: c.reasonLines,
     };
   });
-
-  const cardsBox: Rect = {
-    x: rightColX,
-    y: rightCardsStartY,
-    w: rightColW,
-    h: cardCount * cardH + totalGaps,
-  };
 
   const rightColBottom = rightCardsStartY + cardsBox.h;
   const columnAlignmentDelta = Math.abs(leftColBottom - rightColBottom);
@@ -1144,14 +1496,14 @@ function layoutLandscapeCard(data: CardData, ctx: CanvasRenderingContext2D | nul
     format: 'landscape',
     width,
     height,
-    margin,
-    innerFrameInset,
+    margin: CANVAS_MARGIN,
+    innerFrameInset: INNER_FRAME_INSET,
+    safe,
     header: {
       box: headerBox,
       brandTitle: THEME,
       subtitle: EVENT_NAME,
       tagline: TAGLINE,
-      logosPlate,
       logoItems,
     },
     participant: {
@@ -1166,11 +1518,13 @@ function layoutLandscapeCard(data: CardData, ctx: CanvasRenderingContext2D | nul
     },
     facultyChips: {
       box: facultyChipsBox,
-      chips: facultyChips,
+      chips: measuredChips,
     },
     programCards: {
       box: cardsBox,
+      gap: GAP_CARD,
       cards: cardsList,
+      ladderStep: ladderResult.step,
     },
     footer: {
       box: footerBox,
@@ -1178,7 +1532,8 @@ function layoutLandscapeCard(data: CardData, ctx: CanvasRenderingContext2D | nul
       infoRect,
       ctaText: 'Pindai untuk Mulai Eksplorasi',
       urlText: SHORT_URL,
-      handleText: `@${INSTAGRAM.handle}`,
+      handleText: formatHandle(INSTAGRAM.handle),
+      contactLines,
     },
     checkerBand,
     disclaimer: {
@@ -1192,8 +1547,269 @@ function layoutLandscapeCard(data: CardData, ctx: CanvasRenderingContext2D | nul
       deadSpace: Math.max(0, leftDeadSpace),
       rightColumnDeadSpace: 0,
       columnAlignmentDelta,
+      descriptionsShown: ladderResult.descriptionsShown,
+      ladderStep: ladderResult.step,
     },
   };
+}
+
+// =============================================================================
+// Degradation Ladder Engine (Prompt N Section 2.5)
+// =============================================================================
+
+interface LadderCardInput {
+  format: CardFormat;
+  programs: CardProgramItem[];
+  availableH: number;
+  cardCount: number;
+  totalGaps: number;
+  contentW: number;
+  padCard: number;
+  ctx: CanvasRenderingContext2D | null;
+}
+
+interface MeasuredCardItem {
+  item: CardProgramItem;
+  nameRelY: number;
+  nameH: number;
+  nameFontSize: number;
+  nameFontFamily: string;
+  nameLines: string[];
+  facultyRelY: number;
+  facultyH: number;
+  facultyFontSize: number;
+  maxNameW: number;
+  maxContentW: number;
+  descRelY: number;
+  descH: number;
+  descFontSize?: number;
+  descLines?: string[];
+  prospectsRelY: number;
+  prospectsH: number;
+  prospectsFontSize?: number;
+  prospectsText?: string;
+  reasonRelY: number;
+  reasonH: number;
+  reasonFontSize: number;
+  reasonLines: string[];
+  measuredContentH: number;
+}
+
+interface LadderResult {
+  step: number;
+  cardH: number;
+  cards: MeasuredCardItem[];
+  descriptionsShown: number;
+}
+
+function evaluateCardsLadder(params: LadderCardInput): LadderResult {
+  const { format, programs, availableH, cardCount, totalGaps, contentW, padCard, ctx } = params;
+
+  // Floor font sizes per format
+  const isLandscape = format === 'landscape';
+  const nameInitialSize = isLandscape ? 28 : format === 'square' ? 24 : 26;
+  const nameFloorSize = isLandscape ? 26 : 22;
+  const facultyFloor = 24;
+  const bodyFloor = isLandscape ? 26 : 24;
+
+  const badgeSize = format === 'square' ? 56 : 64;
+  const scoreColW = isLandscape ? 170 : format === 'square' ? 150 : 160;
+  const maxNameW = contentW - padCard - badgeSize - 20 - scoreColW - 16;
+  // Content max width: cap at ~70 chars in landscape (~960px) to prevent wide reading strain
+  const maxContentW = isLandscape
+    ? Math.min(960, contentW - padCard * 2 - 32)
+    : contentW - padCard * 2 - 32;
+
+  // Ladder steps:
+  // 0: maxDescLines: 4 (landscape: 3), showProspects: true, firstSentenceOnly: false, descAllowed: true, shrinkFonts: false
+  // 1: maxDescLines: 3, showProspects: true, firstSentenceOnly: false, descAllowed: true, shrinkFonts: false
+  // 2: maxDescLines: 2, showProspects: true, firstSentenceOnly: false, descAllowed: true, shrinkFonts: false
+  // 3: maxDescLines: 2, showProspects: false, firstSentenceOnly: false, descAllowed: true, shrinkFonts: false (drop Prospek)
+  // 4: maxDescLines: 2, showProspects: false, firstSentenceOnly: true, descAllowed: true, shrinkFonts: false (desc first sentence only)
+  // 5: maxDescLines: 0, showProspects: false, firstSentenceOnly: false, descAllowed: false, shrinkFonts: false (drop description)
+  // 6: maxDescLines: 0, showProspects: false, firstSentenceOnly: false, descAllowed: false, shrinkFonts: true (shrink fonts down to floors)
+
+  const steps = [0, 1, 2, 3, 4, 5, 6];
+
+  let bestResult: LadderResult | null = null;
+
+  for (const step of steps) {
+    let maxDescLines = 4;
+    let showProspects = true;
+    let firstSentenceOnly = false;
+    let descAllowed = true;
+    let shrinkFonts = false;
+
+    if (format === 'square') {
+      // Square starts naturally more compact
+      if (step === 0) {
+        maxDescLines = 2;
+        showProspects = false;
+      } else if (step === 1) {
+        maxDescLines = 1;
+        showProspects = false;
+      } else if (step >= 2) {
+        maxDescLines = 1;
+        showProspects = false;
+        if (step >= 4) descAllowed = false;
+      }
+    } else {
+      if (step === 1) maxDescLines = 3;
+      else if (step === 2) maxDescLines = 2;
+      else if (step === 3) {
+        maxDescLines = 2;
+        showProspects = false;
+      } else if (step === 4) {
+        maxDescLines = 2;
+        showProspects = false;
+        firstSentenceOnly = true;
+      } else if (step === 5) {
+        descAllowed = false;
+        showProspects = false;
+      } else if (step === 6) {
+        descAllowed = false;
+        showProspects = false;
+        shrinkFonts = true;
+      }
+    }
+
+    const curNameSize = (shrinkFonts || (format === 'square' && step >= 4)) ? nameFloorSize : nameInitialSize;
+    const curFacultySize = facultyFloor;
+    const curBodySize = shrinkFonts ? bodyFloor : bodyFloor;
+
+    let descriptionsShown = 0;
+    const measuredCards: MeasuredCardItem[] = [];
+
+    for (const prog of programs) {
+      // 1. Program Name
+      const nameFit = fitProgramTitle(ctx, `${prog.degreeLevel} ${prog.name}`, maxNameW, curNameSize, nameFloorSize);
+      const nameH = nameFit.lines.length * (nameFit.fontSize + (format === 'square' ? 4 : 6));
+      const nameRelY = padCard;
+
+      // 2. Faculty
+      const gapNameFaculty = format === 'square' ? 6 : 8;
+      const facultyRelY = nameRelY + nameH + gapNameFaculty;
+      const facultyH = curFacultySize + (format === 'square' ? 2 : 4);
+
+      const gapFacultyContent = format === 'square' ? 6 : 8;
+      let nextRelY = facultyRelY + facultyH + gapFacultyContent;
+
+      // 3. Official Description
+      let descLines: string[] | undefined = undefined;
+      let descH = 0;
+      let descRelY = nextRelY;
+      let descFontSize: number | undefined = undefined;
+
+      const detail = prog.programId ? getProgramDetailById(prog.programId) : undefined;
+      if (
+        descAllowed &&
+        detail?.ringkasan &&
+        detail.ringkasan.status === 'official' &&
+        detail.ringkasan.value
+      ) {
+        // Extract program abbreviation if present (e.g. "K3")
+        const abbrMatch = prog.name.match(/\(([^)]+)\)/);
+        const programAbbr = abbrMatch ? abbrMatch[1] : '';
+
+        const descResult = summarizeDescription(detail.ringkasan.value, {
+          maxLines: maxDescLines,
+          maxWidth: maxContentW,
+          fontSize: curBodySize,
+          ctx,
+          programAbbr,
+          firstSentenceOnly,
+        });
+
+        if (descResult.lines.length > 0) {
+          descriptionsShown++;
+          descLines = descResult.lines;
+          descFontSize = curBodySize;
+          descH = descLines.length * (curBodySize + 4);
+          descRelY = nextRelY;
+          nextRelY += descH + 8;
+        }
+      }
+
+      // 4. Official Career Prospects
+      let prospectsText: string | undefined = undefined;
+      let prospectsH = 0;
+      let prospectsRelY = nextRelY;
+      let prospectsFontSize: number | undefined = undefined;
+
+      if (
+        showProspects &&
+        detail?.prospekKarier &&
+        detail.prospekKarier.status === 'official' &&
+        Array.isArray(detail.prospekKarier.value)
+      ) {
+        const prosLine = formatProspectsLine(ctx, detail.prospekKarier.value, maxContentW, curBodySize - 2);
+        if (prosLine) {
+          prospectsText = prosLine;
+          prospectsFontSize = curBodySize - 2;
+          prospectsH = prospectsFontSize + 4;
+          prospectsRelY = nextRelY;
+          nextRelY += prospectsH + 8;
+        }
+      }
+
+      // 5. Friendly Reason
+      const preferSingleLineReason = format === 'square' || step >= 3;
+      const reasonFit = fitReason(ctx, prog, maxContentW, curBodySize, '"Geist Sans", sans-serif', preferSingleLineReason);
+      const reasonRelY = nextRelY;
+      const reasonH = reasonFit.lines.length * (reasonFit.fontSize + 4);
+      const reasonFontSize = reasonFit.fontSize;
+      const reasonLines = reasonFit.lines;
+
+      nextRelY += reasonH + padCard;
+
+      measuredCards.push({
+        item: prog,
+        nameRelY,
+        nameH,
+        nameFontSize: nameFit.fontSize,
+        nameFontFamily: nameFit.fontFamily,
+        nameLines: nameFit.lines,
+        facultyRelY,
+        facultyH,
+        facultyFontSize: curFacultySize,
+        maxNameW,
+        maxContentW,
+        descRelY,
+        descH,
+        descFontSize,
+        descLines,
+        prospectsRelY,
+        prospectsH,
+        prospectsFontSize,
+        prospectsText,
+        reasonRelY,
+        reasonH,
+        reasonFontSize,
+        reasonLines,
+        measuredContentH: nextRelY,
+      });
+    }
+
+    const maxCardContentH = Math.max(...measuredCards.map((c) => c.measuredContentH));
+    const totalRequiredH = maxCardContentH * cardCount + totalGaps;
+
+    if (totalRequiredH <= availableH || step === steps[steps.length - 1]) {
+      // Found winning step: distribute remaining space equally as card padding
+      const remaining = Math.max(0, availableH - totalRequiredH);
+      const extraPerCard = Math.floor(remaining / cardCount);
+      const finalCardH = maxCardContentH + extraPerCard;
+
+      bestResult = {
+        step,
+        cardH: finalCardH,
+        cards: measuredCards,
+        descriptionsShown,
+      };
+      break;
+    }
+  }
+
+  return bestResult!;
 }
 
 // =============================================================================
@@ -1220,13 +1836,13 @@ export function paintCard(
   ctx.fillStyle = bgGrad;
   ctx.fillRect(0, 0, width, height);
 
-  // 2. Dither Horizon Band
+  // 2. Dither Horizon Band — ONLY in Footer Zone (NEVER behind cards!)
   paintDitherHorizon(ctx, layout, theme);
 
   // 3. Pixel Double Border & Corner Squares
   paintPixelBorders(ctx, layout, theme);
 
-  // 4. Header & Institutional Logos Plate
+  // 4. Header & 4 Institutional Logos (Directly on background, NO white plate)
   paintHeader(ctx, layout, theme, assets);
 
   // 5. Participant & RIASEC Dominant Interest Title
@@ -1242,10 +1858,10 @@ export function paintCard(
     paintFacultyChips(ctx, layout.facultyChips, theme);
   }
 
-  // 8. Program Cards Stack
+  // 8. Program Cards Stack (with gaps, descriptions, prospects)
   paintProgramCards(ctx, layout, theme);
 
-  // 9. Footer (QR & Contact)
+  // 9. Footer (QR, Links, & Contact Persons)
   paintFooter(ctx, layout, theme, assets);
 
   // 10. Checker Band (Directly above disclaimer, never behind cards)
@@ -1261,17 +1877,16 @@ function paintDitherHorizon(
   theme: ThemeColors
 ): void {
   const { width, height } = layout;
-  const horizonY = Math.floor(height * 0.42);
-  const horizonH = Math.floor(height * 0.22);
-  const stepH = Math.floor(horizonH / theme.horizonColors.length);
+  const horizonY = layout.footer.box.y;
+  const horizonH = height - layout.margin - horizonY;
+  const stepH = Math.max(8, Math.floor(horizonH / theme.horizonColors.length));
 
   theme.horizonColors.forEach((color, i) => {
     ctx.fillStyle = color;
-    ctx.globalAlpha = 0.35 + i * 0.12;
+    ctx.globalAlpha = 0.25 + i * 0.1;
     const y = horizonY + i * stepH;
     ctx.fillRect(0, y, width, stepH);
 
-    // Subtle dither pixels at interface
     if (i < theme.horizonColors.length - 1) {
       ctx.fillStyle = theme.horizonColors[i + 1];
       for (let x = 0; x < width; x += 16) {
@@ -1327,44 +1942,17 @@ function paintHeader(
   theme: ThemeColors,
   assets: CardAssets
 ): void {
-  const { header } = layout;
-  const { box, brandTitle, subtitle, tagline, logosPlate, logoItems } = header;
+  const { header, safe } = layout;
+  const { brandTitle, subtitle, tagline, logoItems } = header;
 
   ctx.save();
 
-  // App Theme Title (SEEK THE UNSEEN)
-  ctx.fillStyle = theme.ribbonBg;
-  ctx.font = 'bold 36px "Press Start 2P", monospace';
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'top';
-  ctx.shadowColor = 'rgba(0,0,0,0.8)';
-  ctx.shadowBlur = 4;
-  ctx.fillText(brandTitle.toUpperCase(), box.x + 16, box.y + 14);
-  ctx.shadowBlur = 0;
-
-  // Subtitle / Event Name
-  ctx.fillStyle = theme.accentText;
-  ctx.font = 'bold 18px "Geist Sans", sans-serif';
-  ctx.fillText(subtitle, box.x + 16, box.y + 64);
-
-  // Tagline
-  ctx.fillStyle = theme.taglineColor;
-  ctx.font = 'italic 16px "Geist Sans", sans-serif';
-  ctx.fillText(`"${tagline}"`, box.x + 16, box.y + 92);
-
-  // Institutional Logos Plate (Light plate for contrast >= 4.5:1)
-  ctx.fillStyle = theme.plateBg;
-  ctx.strokeStyle = theme.plateBorder;
-  ctx.lineWidth = 2;
-  roundRect(ctx, logosPlate.x, logosPlate.y, logosPlate.w, logosPlate.h, 12);
-  ctx.fill();
-  ctx.stroke();
-
-  // Draw 3 Institutional Logos: SERADIP, UNDIP, GEMA SAUJANA
+  // Draw 4 Logos directly on card background (NO WHITE PLATE)
   const logoEntries: { img: HTMLImageElement | null; label: string; rect: Rect }[] = [
-    { img: assets.logos.seradip, label: LOGO_SERADIP.shortName || 'SERADIP', rect: logoItems[0] },
-    { img: assets.logos.undip, label: LOGO_UNDIP.shortName || 'UNDIP', rect: logoItems[1] },
+    { img: assets.logos.roadshow, label: LOGO_ROADSHOW.shortName || 'ROADSHOW', rect: logoItems[0] },
+    { img: assets.logos.seradip, label: LOGO_SERADIP.shortName || 'SERADIP', rect: logoItems[1] },
     { img: assets.logos.saujana, label: LOGO_GEMA_SAUJANA.shortName || 'SAUJANA', rect: logoItems[2] },
+    { img: assets.logos.undip, label: LOGO_UNDIP.shortName || 'UNDIP', rect: logoItems[3] },
   ];
 
   logoEntries.forEach(({ img, label, rect }) => {
@@ -1380,16 +1968,49 @@ function paintHeader(
       }
       const drawX = rect.x + (maxW - drawW) / 2;
       const drawY = rect.y + (maxH - drawH) / 2;
+
       ctx.drawImage(img, drawX, drawY, drawW, drawH);
     } else {
-      // Crisp pixel fallback badge inside plate
-      ctx.fillStyle = '#1C1917';
-      ctx.font = 'bold 12px "Press Start 2P", monospace';
+      ctx.fillStyle = theme.cardBg1;
+      ctx.strokeStyle = theme.innerBorder;
+      ctx.lineWidth = 1.5;
+      roundRect(ctx, rect.x, rect.y, rect.w, rect.h, 6);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = theme.accentText;
+      ctx.font = 'bold 10px "Press Start 2P", monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(label, rect.x + rect.w / 2, rect.y + rect.h / 2);
     }
   });
+
+  // App Theme Title (SEEK THE UNSEEN) below logo row
+  const titleY = logoItems[0].y + logoItems[0].h + (layout.format === 'square' ? 8 : 12);
+  const titleSize = layout.format === 'square' ? 24 : layout.format === 'landscape' ? 30 : 32;
+  ctx.fillStyle = theme.ribbonBg;
+  ctx.font = `bold ${titleSize}px "Press Start 2P", monospace`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.shadowColor = 'rgba(0,0,0,0.8)';
+  ctx.shadowBlur = 4;
+  ctx.fillText(brandTitle.toUpperCase(), safe.x, titleY);
+  ctx.shadowBlur = 0;
+
+  // Subtitle / Event Name
+  const subY = titleY + titleSize + (layout.format === 'square' ? 6 : 8);
+  const subSize = layout.format === 'square' ? 16 : 18;
+  ctx.fillStyle = theme.accentText;
+  ctx.font = `bold ${subSize}px "Geist Sans", sans-serif`;
+  ctx.fillText(subtitle, safe.x, subY);
+
+  // Tagline
+  const tagY = subY + subSize + (layout.format === 'square' ? 4 : 6);
+  const tagSize = layout.format === 'square' ? 14 : 16;
+  ctx.fillStyle = theme.taglineColor;
+  ctx.font = `italic ${tagSize}px "Geist Sans", sans-serif`;
+  ctx.fillText(`"${tagline}"`, safe.x, tagY);
 
   ctx.restore();
 }
@@ -1404,30 +2025,39 @@ function paintParticipant(
 
   ctx.save();
 
-  // Ribbon plate
+  // Ribbon container plate
   ctx.fillStyle = theme.ribbonBg;
   ctx.strokeStyle = theme.ribbonBorder;
   ctx.lineWidth = 2;
-  roundRect(ctx, box.x + 8, box.y, box.w - 16, box.h, 10);
+  roundRect(ctx, box.x, box.y, box.w, box.h, 10);
   ctx.fill();
   ctx.stroke();
 
-  // STAGE CLEAR text
-  ctx.fillStyle = theme.ribbonText;
-  ctx.font = 'bold 22px "Press Start 2P", monospace';
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(title, box.x + 28, box.y + 26);
+  // STAGE CLEAR text (Line 1)
+  const isLandscape = layout.format === 'landscape';
+  const isSquare = layout.format === 'square';
+  const titleSize = isLandscape ? 22 : isSquare ? 18 : 20;
+  const subSize = isLandscape ? 18 : isSquare ? 16 : 18;
+  const padY = isSquare ? 10 : 14;
 
-  // Participant nickname or subtitle
+  ctx.fillStyle = theme.ribbonText;
+  ctx.font = `bold ${titleSize}px "Press Start 2P", monospace`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  const line1Y = box.y + padY;
+  ctx.fillText(title, box.x + 20, line1Y);
+
+  // Participant nickname or subtitle (Line 2) — strictly below Line 1!
   const subText = nickname
     ? `Pencari Minat: ${nickname}`
     : interestTitle
     ? `Profil: ${interestTitle}`
     : 'Hasil Rekomendasi Resmi Roadshow 2027';
 
-  ctx.font = 'bold 18px "Geist Sans", sans-serif';
-  ctx.fillText(subText, box.x + 28, box.y + box.h - 22);
+  ctx.font = `bold ${subSize}px "Geist Sans", sans-serif`;
+  ctx.textBaseline = 'top';
+  const line2Y = line1Y + titleSize + (isSquare ? 8 : 10);
+  ctx.fillText(subText, box.x + 20, line2Y);
 
   ctx.restore();
 }
@@ -1446,14 +2076,14 @@ function paintRiasecBars(
   ctx.font = 'bold 14px "Press Start 2P", monospace';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
-  ctx.fillText('SEBARAN MINATMU (RIASEC)', box.x + 16, box.y + 8);
+  ctx.fillText('SEBARAN MINATMU (RIASEC)', box.x + 16, box.y + 6);
 
   bars.forEach((item) => {
-    // Label: e.g. R - Realistik
-    ctx.fillStyle = item.isTop ? PALETTE.rank1Gold : '#94A3B8';
+    // Label: e.g. R • Realistik (Font >= 22px)
+    ctx.fillStyle = item.isTop ? PALETTE.rank1Gold : '#CBD5E1';
     ctx.font = item.isTop
-      ? 'bold 14px "Geist Sans", sans-serif'
-      : '14px "Geist Sans", sans-serif';
+      ? 'bold 22px "Geist Sans", sans-serif'
+      : '22px "Geist Sans", sans-serif';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillText(
@@ -1464,7 +2094,7 @@ function paintRiasecBars(
 
     // Track background
     const trackX = item.barRect.x;
-    const trackW = item.rect.w - (trackX - item.rect.x) - 50;
+    const trackW = item.rect.w - (trackX - item.rect.x) - 70;
     ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
     ctx.fillRect(trackX, item.barRect.y, trackW, item.barRect.h);
 
@@ -1473,9 +2103,9 @@ function paintRiasecBars(
     const fillW = Math.min(trackW, (item.score / 100) * trackW);
     ctx.fillRect(trackX, item.barRect.y, fillW, item.barRect.h);
 
-    // Value percentage
+    // Value percentage (Font >= 22px)
     ctx.fillStyle = item.isTop ? '#FEF08A' : '#CBD5E1';
-    ctx.font = 'bold 13px "Geist Mono", monospace';
+    ctx.font = 'bold 22px "Geist Mono", monospace';
     ctx.textAlign = 'right';
     ctx.fillText(`${Math.round(item.score)}%`, item.rect.x + item.rect.w, item.rect.y + item.rect.h / 2);
   });
@@ -1493,7 +2123,7 @@ function paintFacultyChips(
   ctx.save();
 
   ctx.fillStyle = theme.accentText;
-  ctx.font = 'bold 13px "Press Start 2P", monospace';
+  ctx.font = 'bold 14px "Press Start 2P", monospace';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
   ctx.fillText('FAKULTAS PALING DOMINAN', box.x + 16, box.y + 4);
@@ -1507,15 +2137,15 @@ function paintFacultyChips(
     ctx.stroke();
 
     ctx.fillStyle = '#FFFFFF';
-    ctx.font = 'bold 14px "Geist Sans", sans-serif';
+    ctx.font = 'bold 20px "Geist Sans", sans-serif';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(chip.name, chip.rect.x + 12, chip.rect.y + chip.rect.h / 2);
+    ctx.fillText(chip.name, chip.rect.x + 14, chip.rect.y + chip.rect.h / 2);
 
     ctx.fillStyle = PALETTE.rank1Gold;
-    ctx.font = 'bold 14px "Geist Mono", monospace';
+    ctx.font = 'bold 20px "Geist Mono", monospace';
     ctx.textAlign = 'right';
-    ctx.fillText(chip.score, chip.rect.x + chip.rect.w - 12, chip.rect.y + chip.rect.h / 2);
+    ctx.fillText(chip.score, chip.rect.x + chip.rect.w - 14, chip.rect.y + chip.rect.h / 2);
   });
 
   ctx.restore();
@@ -1562,29 +2192,24 @@ function paintProgramCards(
     roundRect(ctx, badgeRect.x, badgeRect.y, badgeRect.w, badgeRect.h, 8);
     ctx.fill();
 
-    // Perfectly center text in badge using actualBoundingBoxAscent & actualBoundingBoxDescent
     ctx.font = 'bold 22px "Press Start 2P", monospace';
     ctx.fillStyle = textColor;
     ctx.textAlign = 'center';
-    ctx.textBaseline = 'alphabetic';
-    const metrics = ctx.measureText(badgeText);
-    const ascent = metrics.actualBoundingBoxAscent || 16;
-    const descent = metrics.actualBoundingBoxDescent || 4;
-    const badgeCenterY = badgeRect.y + badgeRect.h / 2 + (ascent - descent) / 2;
-    ctx.fillText(badgeText, badgeRect.x + badgeRect.w / 2, badgeCenterY);
+    ctx.textBaseline = 'middle';
+    ctx.fillText(badgeText, badgeRect.x + badgeRect.w / 2, badgeRect.y + badgeRect.h / 2);
 
-    // 3. Program Name (Upper case, font floor respected, maxLines = 2, wrapped cleanly)
+    // 3. Program Name (Upper case, font floor >= 22px, maxLines = 2, never ending in "...")
     ctx.fillStyle = rank === 1 ? '#FEF08A' : '#FFFFFF';
-    ctx.font = `bold ${card.nameFontSize}px "Press Start 2P", monospace`;
+    ctx.font = `bold ${card.nameFontSize}px ${card.nameFontFamily}`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
     card.nameLines.forEach((line, i) => {
       ctx.fillText(line, card.nameRect.x, card.nameRect.y + i * (card.nameFontSize + 6));
     });
 
-    // 4. Faculty Name (Font floor >= 22px)
+    // 4. Faculty Name (Font floor >= 24px)
     ctx.fillStyle = theme.accentText;
-    ctx.font = `${card.facultyFontSize}px "Geist Sans", sans-serif`;
+    ctx.font = `bold ${card.facultyFontSize}px "Geist Sans", sans-serif`;
     ctx.fillText(card.facultyName, card.facultyRect.x, card.facultyRect.y);
 
     // 5. Score with Indonesian Comma 2 decimals (e.g. 86,44%)
@@ -1594,21 +2219,41 @@ function paintProgramCards(
     ctx.textBaseline = 'top';
     ctx.fillText(card.scoreText, card.scoreRect.x + card.scoreRect.w, card.scoreRect.y);
 
-    // 6. Tier Badge
+    // 6. Tier Badge ("TIER A" at >= 20px)
     ctx.fillStyle = rank === 1 ? 'rgba(245, 158, 11, 0.2)' : 'rgba(255, 255, 255, 0.1)';
     ctx.strokeStyle = rank === 1 ? PALETTE.rank1Gold : '#94A3B8';
-    ctx.lineWidth = 1;
+    ctx.lineWidth = 1.5;
     roundRect(ctx, card.tierRect.x, card.tierRect.y, card.tierRect.w, card.tierRect.h, 6);
     ctx.fill();
     ctx.stroke();
 
     ctx.fillStyle = rank === 1 ? '#FEF08A' : '#E2E8F0';
-    ctx.font = 'bold 14px "Press Start 2P", monospace';
+    ctx.font = `bold ${card.tierFontSize}px "Press Start 2P", monospace`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(card.tierText, card.tierRect.x + card.tierRect.w / 2, card.tierRect.y + card.tierRect.h / 2);
 
-    // 7. Friendly Reason (All 3 cards, font floor >= 24px (landscape 26px), never cut mid-word)
+    // 7. Official Description (if available and official)
+    if (card.descRect && card.descLines && card.descLines.length > 0) {
+      ctx.fillStyle = '#CBD5E1';
+      ctx.font = `${card.descFontSize}px "Geist Sans", sans-serif`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      card.descLines.forEach((line, i) => {
+        ctx.fillText(line, card.descRect!.x, card.descRect!.y + i * (card.descFontSize! + 4));
+      });
+    }
+
+    // 8. Official Career Prospects (if available and official)
+    if (card.prospectsRect && card.prospectsText) {
+      ctx.fillStyle = theme.taglineColor;
+      ctx.font = `italic ${card.prospectsFontSize}px "Geist Sans", sans-serif`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.fillText(card.prospectsText, card.prospectsRect.x, card.prospectsRect.y);
+    }
+
+    // 9. Friendly Reason (All 3 cards, font floor >= 20px/24px, never cut mid-word)
     ctx.fillStyle = '#E2E8F0';
     ctx.font = `${card.reasonFontSize}px "Geist Sans", sans-serif`;
     ctx.textAlign = 'left';
@@ -1628,7 +2273,7 @@ function paintFooter(
   assets: CardAssets
 ): void {
   const { footer } = layout;
-  const { qrRect, infoRect, ctaText, urlText, handleText } = footer;
+  const { qrRect, infoRect, ctaText, urlText, handleText, contactLines } = footer;
 
   ctx.save();
 
@@ -1647,20 +2292,47 @@ function paintFooter(
     );
   }
 
-  // CTA & Links
+  // CTA Text (Wrapped in landscape / measure text to never collide with gutter or right column)
+  const isLandscape = layout.format === 'landscape';
+  const ctaFont = isLandscape ? 15 : layout.format === 'square' ? 16 : 20;
   ctx.fillStyle = theme.accentText;
-  ctx.font = 'bold 20px "Press Start 2P", monospace';
+  ctx.font = `bold ${ctaFont}px "Press Start 2P", monospace`;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
-  ctx.fillText(ctaText, infoRect.x, infoRect.y + 6);
 
+  if (isLandscape) {
+    // Wrap CTA to 2 lines to strictly prevent gutter overflow
+    const ctaLines = ['PINDAI UNTUK', 'MULAI EKSPLORASI'];
+    ctaLines.forEach((line, i) => {
+      ctx.fillText(line, infoRect.x, infoRect.y + 4 + i * (ctaFont + 6));
+    });
+  } else {
+    ctx.fillText(ctaText, infoRect.x, infoRect.y + 4);
+  }
+
+  const ctaH = isLandscape ? ctaFont * 2 + 12 : ctaFont + 8;
+
+  // URL
+  const urlY = infoRect.y + 4 + ctaH + 6;
   ctx.fillStyle = PALETTE.rank1Gold;
-  ctx.font = 'bold 24px "Geist Mono", monospace';
-  ctx.fillText(urlText, infoRect.x, infoRect.y + 42);
+  ctx.font = 'bold 22px "Geist Mono", monospace';
+  ctx.fillText(urlText, infoRect.x, urlY);
 
+  // Instagram Handle
+  const igY = urlY + 28;
   ctx.fillStyle = '#CBD5E1';
-  ctx.font = '18px "Geist Sans", sans-serif';
-  ctx.fillText(`Instagram: ${handleText}`, infoRect.x, infoRect.y + 78);
+  ctx.font = 'bold 20px "Geist Sans", sans-serif';
+  ctx.fillText(`Instagram: ${handleText}`, infoRect.x, igY);
+
+  // Contact Persons under Instagram (Kak Cindy, Kak Dian)
+  if (contactLines && contactLines.length > 0) {
+    const contactFont = isLandscape ? 22 : 20;
+    ctx.fillStyle = theme.accentText;
+    ctx.font = `bold ${contactFont}px "Geist Sans", sans-serif`;
+    contactLines.forEach((line, idx) => {
+      ctx.fillText(line, infoRect.x, igY + 28 + idx * 26);
+    });
+  }
 
   ctx.restore();
 }
@@ -1766,15 +2438,33 @@ export async function ensureFontsLoaded(): Promise<void> {
     await document.fonts.ready;
     const fontSpecs = [
       '14px "Press Start 2P"',
+      '15px "Press Start 2P"',
+      '16px "Press Start 2P"',
       '18px "Press Start 2P"',
+      '20px "Press Start 2P"',
       '22px "Press Start 2P"',
+      '24px "Press Start 2P"',
       '26px "Press Start 2P"',
+      '28px "Press Start 2P"',
       '30px "Press Start 2P"',
-      '36px "Press Start 2P"',
+      '32px "Press Start 2P"',
+      '34px "Press Start 2P"',
+      '18px "Silkscreen"',
+      '20px "Silkscreen"',
+      '22px "Silkscreen"',
+      '24px "Silkscreen"',
+      '26px "Silkscreen"',
       'bold 24px "Geist Sans"',
+      'bold 22px "Geist Sans"',
+      'bold 20px "Geist Sans"',
+      'bold 18px "Geist Sans"',
+      '24px "Geist Sans"',
       '22px "Geist Sans"',
       '20px "Geist Sans"',
       'bold 32px "Geist Mono"',
+      'bold 24px "Geist Mono"',
+      'bold 22px "Geist Mono"',
+      'bold 20px "Geist Mono"',
     ];
 
     await Promise.allSettled(
@@ -1797,12 +2487,18 @@ export async function renderResultCard(
 ): Promise<CardRenderResult> {
   await ensureFontsLoaded();
 
-  // Load official logos
-  const [seradipLogo, undipLogo, saujanaLogo] = await Promise.all([
+  // Load all 4 official logos: Roadshow (primary), SERADIP, Gema Saujana, UNDIP
+  const [roadshowLogo, seradipLogo, saujanaLogo, undipLogo] = await Promise.all([
+    getDecodedImage(LOGO_ROADSHOW.src),
     getDecodedImage(LOGO_SERADIP.src),
-    getDecodedImage(LOGO_UNDIP.src),
     getDecodedImage(LOGO_GEMA_SAUJANA.src),
+    getDecodedImage(LOGO_UNDIP.src),
   ]);
+
+  if (!roadshowLogo) console.warn('[canvasCardGenerator] Roadshow logo could not be loaded');
+  if (!seradipLogo) console.warn('[canvasCardGenerator] SERADIP logo could not be loaded');
+  if (!saujanaLogo) console.warn('[canvasCardGenerator] Gema Saujana logo could not be loaded');
+  if (!undipLogo) console.warn('[canvasCardGenerator] UNDIP logo could not be loaded');
 
   // Generate QR Code targeting SITE_URL
   let qrCanvas: HTMLCanvasElement | null = null;
@@ -1824,9 +2520,10 @@ export async function renderResultCard(
 
   const assets: CardAssets = {
     logos: {
+      roadshow: roadshowLogo,
       seradip: seradipLogo,
-      undip: undipLogo,
       saujana: saujanaLogo,
+      undip: undipLogo,
     },
     qrCanvas,
   };

@@ -97,6 +97,7 @@ export function ShareableResultCardModal({
       const facName = prog ? facultyMap.get(prog.facultyId) || prog.facultyId : 'Universitas Diponegoro';
       return {
         rank: idx + 1,
+        programId: ps.programId,
         name: prog?.name || ps.programId,
         facultyName: facName,
         facultyId: prog?.facultyId,

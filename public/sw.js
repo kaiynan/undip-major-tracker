@@ -1,4 +1,4 @@
-const CACHE_NAME = 'seek-the-unseen-v1';
+const CACHE_NAME = 'seek-the-unseen-v2';
 
 const PRECACHE_URLS = [
   '/',

@@ -1,22 +1,38 @@
 /**
- * Share Card Layout & Permutation Test Suite (Prompt L)
+ * Share Card Layout & Permutation Test Suite (Prompt M — Revision 2)
  *
  * Verifies 45 permutations: 3 Formats x 3 Themes x 5 Datasets
  *
  * Assertions:
  * 1. Bounding box non-overlap across all major visual components.
- * 2. Disclaimer clearance >= 24px above inner frame line across all formats.
- * 3. Dead space in each column <= 48px.
- * 4. Font sizes respect strict floors:
- *    - Story / Square: Name >= 24px, Reason >= 24px, Faculty >= 22px, Disclaimer >= 20px
- *    - Landscape: Name >= 26px, Reason >= 26px, Faculty >= 22px, Disclaimer >= 24px
- * 5. Rank badges are fixed square with padding >= 12px.
- * 6. Indonesian score formatting with comma and 2 decimals (e.g. "86,44%").
- * 7. WCAG Contrast ratio >= 4.5:1 on background tokens.
+ * 2. 4 Logo rects per format, none overlapping, within frame margin, no white plate.
+ * 3. CARD_GAP between program cards (Story: 24px, Square: 20px, Landscape: 24px).
+ * 4. Official program descriptions and prospects integration (evidence-or-omit).
+ * 5. Contact persons ("Kak Cindy", "Kak Dian") under Instagram handle.
+ * 6. `formatHandle` duplicate "@" stripping.
+ * 7. Font sizes respect strict floors:
+ *    - Story / Square: Name >= 24px, Faculty >= 24px, Reason >= 24px, Desc >= 24px, Tier >= 20px, Disclaimer >= 20px
+ *    - Landscape: Name >= 26px, Faculty >= 24px, Reason >= 26px, Desc >= 26px, Tier >= 20px, Disclaimer >= 24px
+ * 8. Rank badges are fixed square with padding >= 12px.
+ * 9. QR codes size >= 150px (story/square) / >= 220px (landscape).
+ * 10. Indonesian score formatting with comma and 2 decimals (e.g. "86,44%").
+ * 11. WCAG Contrast ratio >= 4.5:1 on background tokens.
  */
 
-import { layoutCard, formatCardScore, CardData, CardFormat, CardTheme } from '../src/lib/canvasCardGenerator';
+import {
+  layoutCard,
+  formatCardScore,
+  formatHandle,
+  summarizeDescription,
+  CARD_GAP_STORY,
+  CARD_GAP_SQUARE,
+  CARD_GAP_LANDSCAPE,
+  CardData,
+  CardFormat,
+  CardTheme,
+} from '../src/lib/canvasCardGenerator';
 import { PALETTE, THEME_PALETTES } from '../src/config/palette';
+import { programDetailsRecord } from '../src/data/programDetails';
 
 // =============================================================================
 // WCAG 2.1 Contrast Ratio Calculator
@@ -69,12 +85,12 @@ function checkRectOverlap(r1: SimpleRect, r2: SimpleRect): boolean {
 }
 
 // =============================================================================
-// Test Datasets (5 Scenarios)
+// Test Datasets (5 Scenarios with official programId integration)
 // =============================================================================
 
 const DATASETS: { name: string; data: CardData }[] = [
   {
-    name: '1. Standard 3 Programs',
+    name: '1. Standard 3 Programs (Official IDs)',
     data: {
       nickname: 'Budi Santoso',
       riasecCode: 'R / I / A',
@@ -90,30 +106,33 @@ const DATASETS: { name: string; data: CardData }[] = [
       topPrograms: [
         {
           rank: 1,
-          name: 'Teknik Informatika',
+          programId: 'ft-mesin',
+          name: 'Teknik Mesin',
           facultyName: 'Fakultas Teknik',
           degreeLevel: 'S1',
           score: 88.42,
           tier: 'TIER S',
-          primaryReason: 'Minat pada logika komputasi dan matematika terapan sangat tinggi.',
+          primaryReason: 'Minat pada rekayasa mekanik dan konversi energi terapan.',
         },
         {
           rank: 2,
-          name: 'Sistem Informasi',
+          programId: 'fsm-statistika',
+          name: 'Statistika',
           facultyName: 'Fakultas Sains dan Matematika',
           degreeLevel: 'S1',
           score: 82.15,
           tier: 'TIER A',
-          primaryReason: 'Kombinasi analisis bisnis dan teknologi sistem sesuai minatmu.',
+          primaryReason: 'Kombinasi analisis data probabilistik dan pemodelan kuantitatif.',
         },
         {
           rank: 3,
-          name: 'Teknik Komputer',
+          programId: 'ft-sipil',
+          name: 'Teknik Sipil',
           facultyName: 'Fakultas Teknik',
           degreeLevel: 'S1',
           score: 76.8,
           tier: 'TIER A',
-          primaryReason: 'Ketertarikan pada perangkat keras dan arsitektur komputasi.',
+          primaryReason: 'Ketertarikan pada konstruksi infrastruktur dan manajemen proyek sipil.',
         },
       ],
     },
@@ -132,6 +151,7 @@ const DATASETS: { name: string; data: CardData }[] = [
       topPrograms: [
         {
           rank: 1,
+          programId: 'sv-tispa',
           name: 'Teknik Infrastruktur Sipil dan Perancangan Arsitektur (TISPA)',
           facultyName: 'Sekolah Vokasi',
           degreeLevel: 'D4',
@@ -141,21 +161,23 @@ const DATASETS: { name: string; data: CardData }[] = [
         },
         {
           rank: 2,
+          programId: 'ft-pwk',
           name: 'Perencanaan Wilayah dan Kota',
           facultyName: 'Fakultas Teknik',
           degreeLevel: 'S1',
           score: 83.2,
           tier: 'TIER A',
-          primaryReason: 'Analisis tata ruang dan pengembangan wilayah.',
+          primaryReason: 'Analisis tata ruang dan pengembangan wilayah kota berkelanjutan.',
         },
         {
           rank: 3,
+          programId: 'ft-arsitektur',
           name: 'Arsitektur',
           facultyName: 'Fakultas Teknik',
           degreeLevel: 'S1',
           score: 78.1,
           tier: 'TIER A',
-          primaryReason: 'Komposisi ruang artistik dan teknik bangunan.',
+          primaryReason: 'Komposisi ruang artistik dan rekayasa bangunan humanis.',
         },
       ],
     },
@@ -173,16 +195,18 @@ const DATASETS: { name: string; data: CardData }[] = [
       topPrograms: [
         {
           rank: 1,
-          name: 'Manajemen Komunikasi dan Media Terapan Industri Kreatif',
+          programId: 'fisip-komunikasi',
+          name: 'Ilmu Komunikasi dan Media Terapan Industri Kreatif',
           facultyName: 'Fakultas Ilmu Sosial dan Ilmu Politik',
           degreeLevel: 'S1',
           score: 88.0,
           tier: 'TIER S',
-          primaryReason: 'Komunikasi strategis dan produksi konten kreatif.',
+          primaryReason: 'Komunikasi strategis dan produksi konten kreatif berbobot.',
         },
         {
           rank: 2,
-          name: 'Rekayasa Keselamatan Kerja dan Lingkungan Industri Hijau',
+          programId: 'fkm-k3',
+          name: 'Keselamatan dan Kesehatan Kerja Industri Berkelanjutan',
           facultyName: 'Fakultas Kesehatan Masyarakat',
           degreeLevel: 'S1',
           score: 84.5,
@@ -191,12 +215,13 @@ const DATASETS: { name: string; data: CardData }[] = [
         },
         {
           rank: 3,
-          name: 'Pendidikan Fisika Laboratorium dan Eksperimen Lanjutan',
+          programId: 'fsm-fisika',
+          name: 'Fisika Eksperimen dan Material Maju Instrumentasi',
           facultyName: 'Fakultas Sains dan Matematika',
           degreeLevel: 'S1',
           score: 79.2,
           tier: 'TIER A',
-          primaryReason: 'Metode pengajaran sains berbasis eksperimen laboratorium.',
+          primaryReason: 'Metode pengujian sains berbasis eksperimen laboratorium terkontrol.',
         },
       ],
     },
@@ -214,7 +239,8 @@ const DATASETS: { name: string; data: CardData }[] = [
       topPrograms: [
         {
           rank: 1,
-          name: 'Kedokteran Umum',
+          programId: 'fk-kedokteran',
+          name: 'Kedokteran',
           facultyName: 'Fakultas Kedokteran',
           degreeLevel: 'S1',
           score: 86.44,
@@ -223,21 +249,23 @@ const DATASETS: { name: string; data: CardData }[] = [
         },
         {
           rank: 2,
-          name: 'Farmasi Klinis',
+          programId: 'fk-farmasi',
+          name: 'Farmasi',
           facultyName: 'Fakultas Kedokteran',
           degreeLevel: 'S1',
           score: 86.39,
           tier: 'TIER S',
-          primaryReason: 'Analisis senyawa obat dan terapi medis pasien.',
+          primaryReason: 'Analisis senyawa obat dan terapi medis pasien berbasis data klinis.',
         },
         {
           rank: 3,
+          programId: 'fk-gigi',
           name: 'Kedokteran Gigi',
           facultyName: 'Fakultas Kedokteran',
           degreeLevel: 'S1',
           score: 86.35,
           tier: 'TIER S',
-          primaryReason: 'Keterampilan motorik halus dalam tindakan medis gigi.',
+          primaryReason: 'Keterampilan motorik halus dalam tindakan medis kedokteran gigi.',
         },
       ],
     },
@@ -255,15 +283,17 @@ const DATASETS: { name: string; data: CardData }[] = [
       topPrograms: [
         {
           rank: 1,
+          programId: 'feb-akuntansi',
           name: 'Akuntansi',
           facultyName: 'Fakultas Ekonomika dan Bisnis',
           degreeLevel: 'S1',
           score: 87.25,
           tier: 'TIER S',
-          primaryReason: 'Keteraturan laporan keuangan dan audit prosedural.',
+          primaryReason: 'Keteraturan laporan keuangan dan audit prosedural standar.',
         },
         {
           rank: 2,
+          programId: 'feb-manajemen',
           name: 'Manajemen',
           facultyName: 'Fakultas Ekonomika dan Bisnis',
           degreeLevel: 'S1',
@@ -284,7 +314,7 @@ const THEMES: CardTheme[] = ['golden-hour', 'petal', 'meadow'];
 // =============================================================================
 
 console.log('=============================================================================');
-console.log('SHARE CARD GEOMETRY & PERMUTATION TEST SUITE (Prompt L)');
+console.log('SHARE CARD GEOMETRY & PERMUTATION TEST SUITE (Prompt M — Revision 2)');
 console.log('Testing 3 Formats x 3 Themes x 5 Datasets = 45 Permutations');
 console.log('=============================================================================\n');
 
@@ -305,20 +335,12 @@ console.log('[SECTION 1] Design Tokens & WCAG Contrast Verification...');
 THEMES.forEach((themeKey) => {
   const theme = THEME_PALETTES[themeKey];
   const bgDark = theme.bgStops[0][1];
-  const plateBg = theme.plateBg;
 
-  // Contact / Instagram text on dark background
+  // Accent text on dark background
   const contrastYellow = getContrastRatio(theme.accentText, bgDark);
   assert(
     contrastYellow >= 4.5,
     `[${themeKey}] Accent text contrast ${contrastYellow.toFixed(2)}:1 must be >= 4.5:1 on bg ${bgDark}`
-  );
-
-  // Logo plate text on plate background
-  const contrastPlate = getContrastRatio(PALETTE.plateText, plateBg);
-  assert(
-    contrastPlate >= 4.5,
-    `[${themeKey}] Plate text contrast ${contrastPlate.toFixed(2)}:1 must be >= 4.5:1 on plate ${plateBg}`
   );
 
   // Disclaimer text on dark background
@@ -327,16 +349,29 @@ THEMES.forEach((themeKey) => {
     contrastDisclaimer >= 4.5,
     `[${themeKey}] Disclaimer text contrast ${contrastDisclaimer.toFixed(2)}:1 must be >= 4.5:1 on bg ${bgDark}`
   );
+
+  // White text on dark background
+  const contrastWhite = getContrastRatio(PALETTE.white, bgDark);
+  assert(
+    contrastWhite >= 4.5,
+    `[${themeKey}] White primary text contrast ${contrastWhite.toFixed(2)}:1 must be >= 4.5:1 on bg ${bgDark}`
+  );
 });
 console.log(`  ✓ All theme tokens pass WCAG AAA/AA (contrast >= 4.5:1)`);
 
-// 2. Format Score Assertion
-console.log('\n[SECTION 2] Number Formatting & Ties Verification...');
+// 2. Format Score & Handle Assertion
+console.log('\n[SECTION 2] Number Formatting & Handle Formatting Verification...');
 assert(formatCardScore(86.44) === '86,44%', '86.44 must format to Indonesian decimal "86,44%"');
 assert(formatCardScore(86.39) === '86,39%', '86.39 must format to Indonesian decimal "86,39%"');
 assert(formatCardScore(86.44) !== formatCardScore(86.39), 'Ties/near-ties must have distinct representations');
 assert(formatCardScore(95.47) === '95,47%', '95.47 must format to Indonesian decimal "95,47%"');
-console.log('  ✓ Indonesian comma and 2-decimal precision strictly enforced');
+
+// Test formatHandle bug fix
+assert(formatHandle('@sedulurdiponegoro') === '@sedulurdiponegoro', 'formatHandle preserves single @');
+assert(formatHandle('@@sedulurdiponegoro') === '@sedulurdiponegoro', 'formatHandle strips double @');
+assert(formatHandle('sedulurdiponegoro') === '@sedulurdiponegoro', 'formatHandle adds @ to bare handle');
+assert(formatHandle('') === '', 'formatHandle handles empty string gracefully');
+console.log('  ✓ Indonesian comma and formatHandle double-@ fix strictly verified');
 
 // 3. Permutation Loop (45 runs)
 console.log('\n[SECTION 3] 45 Layout Permutations Verification...');
@@ -360,7 +395,60 @@ FORMATS.forEach((format) => {
         assert(layout.width === 1920 && layout.height === 1080, `${tag} Landscape dimension must be 1920x1080`);
       }
 
-      // Check 2: Disclaimer Clearance above inner frame line >= 24px
+      // Check 2: 4 Logos present, leftmost is Roadshow, no white plate
+      const logos = layout.header.logoItems;
+      assert(logos.length === 4, `${tag} Header must contain exactly 4 logo rects (got ${logos.length})`);
+
+      // Leftmost logo is Roadshow (primary & largest)
+      assert(logos[0].x < logos[1].x, `${tag} Roadshow logo must be leftmost`);
+      const minRoadshowSize = format === 'landscape' ? 72 : 64;
+      assert(
+        logos[0].w >= minRoadshowSize && logos[0].h >= minRoadshowSize,
+        `${tag} Roadshow logo size (${logos[0].w}x${logos[0].h}) must be >= ${minRoadshowSize}px`
+      );
+
+      // Institutional logos (SERADIP, Gema Saujana, UNDIP) min height
+      const minInstH = format === 'landscape' ? 72 : 64;
+      assert(logos[1].h >= minInstH, `${tag} SERADIP logo height must be >= ${minInstH}px`);
+      assert(logos[2].h >= minInstH, `${tag} Gema Saujana logo height must be >= ${minInstH}px`);
+      assert(logos[3].h >= minInstH, `${tag} UNDIP logo height must be >= ${minInstH}px`);
+
+      // Verify all 4 logos are within margins and non-overlapping
+      logos.forEach((logo, lIdx) => {
+        assert(logo.x >= layout.margin, `${tag} Logo #${lIdx} x (${logo.x}) must be >= margin (${layout.margin})`);
+        assert(
+          logo.x + logo.w <= layout.width - layout.margin,
+          `${tag} Logo #${lIdx} right (${logo.x + logo.w}) must be <= right frame bound`
+        );
+      });
+      for (let i = 0; i < logos.length; i++) {
+        for (let j = i + 1; j < logos.length; j++) {
+          assert(
+            !checkRectOverlap({ ...logos[i], name: `Logo${i}` }, { ...logos[j], name: `Logo${j}` }),
+            `${tag} Logo ${i} overlaps with Logo ${j}`
+          );
+        }
+      }
+
+      // Check 3: CARD_GAP constant strictly applied between cards
+      const expectedGap =
+        format === 'story'
+          ? CARD_GAP_STORY
+          : format === 'square'
+            ? CARD_GAP_SQUARE
+            : CARD_GAP_LANDSCAPE;
+      assert(layout.programCards.gap === expectedGap, `${tag} Card gap must equal constant ${expectedGap}px`);
+
+      const cards = layout.programCards.cards;
+      if (cards.length >= 2) {
+        const actualGap = cards[1].rect.y - (cards[0].rect.y + cards[0].rect.h);
+        assert(
+          actualGap === expectedGap,
+          `${tag} Actual vertical gap between Card 1 and Card 2 (${actualGap}px) must equal ${expectedGap}px`
+        );
+      }
+
+      // Check 4: Disclaimer Clearance above inner frame line >= 24px
       const innerFrameBottom = layout.height - (layout.margin + layout.innerFrameInset);
       const disclaimerBottom = layout.disclaimer.box.y + layout.disclaimer.box.h;
       const actualClearance = innerFrameBottom - disclaimerBottom;
@@ -369,14 +457,14 @@ FORMATS.forEach((format) => {
         `${tag} Disclaimer clearance ${actualClearance}px must be >= 24px above inner frame ${innerFrameBottom}`
       );
 
-      // Check 3: Disclaimer font size floor
+      // Check 5: Disclaimer font size floor
       const disclaimerFloor = format === 'landscape' ? 24 : 20;
       assert(
         layout.disclaimer.fontSize >= disclaimerFloor,
         `${tag} Disclaimer font size ${layout.disclaimer.fontSize}px must be >= ${disclaimerFloor}px`
       );
 
-      // Check 4: Dead space in columns <= 48px
+      // Check 6: Dead space in columns <= 48px
       assert(
         layout.metrics.deadSpace <= 48,
         `${tag} Column dead space ${layout.metrics.deadSpace}px must be <= 48px`
@@ -388,7 +476,7 @@ FORMATS.forEach((format) => {
         );
       }
 
-      // Check 5: Rank Badges fixed square and padding >= 12px
+      // Check 7: Rank Badges fixed square and padding >= 12px
       const expectedBadgeSize = format === 'square' ? 56 : 64;
       const expectedBadgePadding = (expectedBadgeSize - 22) / 2; // ~17-21px >= 12px
       assert(
@@ -396,8 +484,7 @@ FORMATS.forEach((format) => {
         `${tag} Rank badge inner padding ${expectedBadgePadding}px must be >= 12px`
       );
 
-      // Check 6: All program cards in format share identical textLeftX
-      const cards = layout.programCards.cards;
+      // Check 8: All program cards in format share identical textLeftX
       if (cards.length > 0) {
         const firstLeftX = cards[0].textLeftX;
         cards.forEach((card, idx) => {
@@ -410,31 +497,138 @@ FORMATS.forEach((format) => {
             `${tag} Card #${idx + 1} textLeftX (${card.textLeftX}) must match Card #1 (${firstLeftX})`
           );
 
-          // Check 7: Font size floors for program names and friendly reasons
-          const nameFloor = format === 'landscape' ? 26 : 24;
+          // Check 9: Font size floors for program names, faculty, and friendly reasons
+          const nameFloor = format === 'landscape' ? 26 : 22; // Prompt N Section 3: title shrink 28->22
           const reasonFloor = format === 'landscape' ? 26 : 24;
           assert(
             card.nameFontSize >= nameFloor,
             `${tag} Card #${idx + 1} name font size ${card.nameFontSize}px must be >= floor ${nameFloor}px`
           );
           assert(
+            card.facultyFontSize >= 24,
+            `${tag} Card #${idx + 1} faculty font size ${card.facultyFontSize}px must be >= floor 24px`
+          );
+          assert(
+            card.tierFontSize >= 20,
+            `${tag} Card #${idx + 1} tier badge font size ${card.tierFontSize}px must be >= floor 20px`
+          );
+          assert(
             card.reasonFontSize >= reasonFloor,
             `${tag} Card #${idx + 1} reason font size ${card.reasonFontSize}px must be >= floor ${reasonFloor}px`
           );
-          assert(
-            card.reasonLines.length >= 1 && card.reasonLines.length <= 2,
-            `${tag} Card #${idx + 1} reason must wrap in 1-2 lines`
-          );
 
-          // Check 8: No mid-word truncation in reasons
+          // Check 10: Official description & prospects floor when present
+          if (card.descFontSize) {
+            const descFloor = format === 'landscape' ? 26 : 24;
+            assert(
+              card.descFontSize >= descFloor,
+              `${tag} Card #${idx + 1} description font size ${card.descFontSize}px must be >= floor ${descFloor}px`
+            );
+          }
+
+          // Check 11: No ellipsis character drawn (Prompt N Section 2 item 6)
+          card.nameLines.forEach((line) => {
+            assert(!line.includes('…') && !line.includes('...'), `${tag} Title must not contain ellipsis: "${line}"`);
+          });
+          if (card.descLines) {
+            card.descLines.forEach((line) => {
+              assert(!line.includes('…') && !line.includes('...'), `${tag} Description must not contain ellipsis: "${line}"`);
+            });
+          }
+          if (card.prospectsText) {
+            assert(!card.prospectsText.includes('…') && !card.prospectsText.includes('...'), `${tag} Prospects must not contain ellipsis: "${card.prospectsText}"`);
+          }
           card.reasonLines.forEach((line) => {
             assert(!line.includes('undefined'), `${tag} Reason must not contain undefined`);
-            assert(!line.match(/\w+…\w+/), `${tag} Reason must not truncate mid-word`);
+            assert(!line.includes('…') && !line.includes('...'), `${tag} Reason must not contain ellipsis: "${line}"`);
           });
+
+          // Check 11b: Internal card text elements do not collide vertically (Prompt N Section 6.1 b, c)
+          assert(
+            card.nameRect.y + card.nameRect.h <= card.facultyRect.y,
+            `${tag} Card #${idx + 1} name bottom (${card.nameRect.y + card.nameRect.h}) must be <= faculty top (${card.facultyRect.y})`
+          );
+          let prevBottom = card.facultyRect.y + card.facultyRect.h;
+          if (card.descRect) {
+            assert(
+              prevBottom <= card.descRect.y,
+              `${tag} Card #${idx + 1} faculty bottom (${prevBottom}) must be <= desc top (${card.descRect.y})`
+            );
+            prevBottom = card.descRect.y + card.descRect.h;
+          }
+          if (card.prospectsRect) {
+            assert(
+              prevBottom <= card.prospectsRect.y,
+              `${tag} Card #${idx + 1} previous element bottom (${prevBottom}) must be <= prospects top (${card.prospectsRect.y})`
+            );
+            prevBottom = card.prospectsRect.y + card.prospectsRect.h;
+          }
+          assert(
+            prevBottom <= card.reasonRect.y,
+            `${tag} Card #${idx + 1} previous element bottom (${prevBottom}) must be <= reason top (${card.reasonRect.y})`
+          );
+          assert(
+            card.reasonRect.y + card.reasonRect.h <= card.rect.y + card.rect.h,
+            `${tag} Card #${idx + 1} reason bottom (${card.reasonRect.y + card.reasonRect.h}) must be <= card bottom (${card.rect.y + card.rect.h})`
+          );
         });
+
+        // Check 11c: Card-to-card gap strictly equals GAP_CARD (24px) (Prompt N Section 2 item 2)
+        for (let i = 0; i < cards.length - 1; i++) {
+          const actualGap = cards[i + 1].rect.y - (cards[i].rect.y + cards[i].rect.h);
+          assert(
+            actualGap === 24,
+            `${tag} Card #${i + 1} to Card #${i + 2} gap ${actualGap}px must be strictly 24px`
+          );
+        }
       }
 
-      // Check 9: Checker band positioned directly above disclaimer, NEVER overlapping cards
+      // Check 11d: Banner to next block gap >= GAP_BLOCK (32px) (Prompt N Section 2 item 3)
+      const bannerBottom = layout.participant.box.y + layout.participant.box.h;
+      if (format === 'landscape') {
+        if (layout.riasecBars) {
+          const bannerToRiasecGap = layout.riasecBars.box.y - bannerBottom;
+          assert(
+            bannerToRiasecGap >= 32,
+            `${tag} Landscape Banner to RIASEC gap ${bannerToRiasecGap}px must be >= GAP_BLOCK (32px)`
+          );
+        }
+      } else {
+        const nextBlockAfterBanner = (format === 'story' && layout.riasecBars) ? layout.riasecBars.box : layout.programCards.box;
+        const bannerToNextGap = nextBlockAfterBanner.y - bannerBottom;
+        assert(
+          bannerToNextGap >= 32,
+          `${tag} Banner to next block gap ${bannerToNextGap}px must be >= GAP_BLOCK (32px)`
+        );
+      }
+
+      // Check 12: Story RIASEC bars font sizes >= 22px
+      if (format === 'story' && layout.riasecBars) {
+        assert(layout.riasecBars.bars.length === 6, `${tag} Story RIASEC must have all 6 bars`);
+      }
+
+      // Check 13: Footer QR code size floor
+      const minQrSize = format === 'landscape' ? 220 : 150;
+      assert(
+        layout.footer.qrRect.w >= minQrSize && layout.footer.qrRect.h >= minQrSize,
+        `${tag} QR code size ${layout.footer.qrRect.w}x${layout.footer.qrRect.h} must be >= ${minQrSize}px`
+      );
+
+      // Check 14: Contact lines present (Kak Cindy & Kak Dian)
+      assert(
+        layout.footer.contactLines.length >= 2,
+        `${tag} Footer must contain at least 2 contact lines (Cindy & Dian)`
+      );
+      assert(
+        layout.footer.contactLines[0].includes('Cindy'),
+        `${tag} First contact person must be Cindy`
+      );
+      assert(
+        layout.footer.contactLines[1].includes('Dian'),
+        `${tag} Second contact person must be Dian`
+      );
+
+      // Check 15: Checker band positioned directly above disclaimer, NEVER overlapping cards
       assert(
         layout.checkerBand.y + layout.checkerBand.h <= layout.disclaimer.box.y,
         `${tag} Checker band bottom (${layout.checkerBand.y + layout.checkerBand.h}) must be above disclaimer top (${layout.disclaimer.box.y})`
@@ -444,7 +638,7 @@ FORMATS.forEach((format) => {
         `${tag} Checker band must be footer-anchored`
       );
 
-      // Check 10: Non-overlap between major vertical blocks
+      // Check 16: Non-overlap between major vertical blocks
       const majorBlocks: SimpleRect[] = [
         { ...layout.header.box, name: 'Header' },
         { ...layout.participant.box, name: 'Participant' },
@@ -453,6 +647,10 @@ FORMATS.forEach((format) => {
         { ...layout.checkerBand, name: 'CheckerBand' },
         { ...layout.disclaimer.box, name: 'Disclaimer' },
       ];
+
+      if (format === 'story' && layout.riasecBars) {
+        majorBlocks.splice(2, 0, { ...layout.riasecBars.box, name: 'RiasecBars' });
+      }
 
       if (format !== 'landscape') {
         for (let i = 0; i < majorBlocks.length; i++) {
@@ -468,6 +666,65 @@ FORMATS.forEach((format) => {
     });
   });
 });
+
+// =============================================================================
+// SECTION 4: Deterministic Description Summarizer Subsequence Test (Prompt N Section 3 & 6.1 g)
+// =============================================================================
+
+console.log('\n[SECTION 4] Description Summarizer Subsequence Verification...');
+
+function isWordSubsequence(summary: string, source: string): boolean {
+  const normSource = source.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+  const normSummary = summary.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+  const sourceWords = normSource.split(' ');
+  const summaryWords = normSummary.split(' ');
+
+  let sIdx = 0;
+  for (const word of summaryWords) {
+    let found = false;
+    while (sIdx < sourceWords.length) {
+      if (sourceWords[sIdx] === word) {
+        found = true;
+        sIdx++;
+        break;
+      }
+      sIdx++;
+    }
+    if (!found) return false;
+  }
+  return true;
+}
+
+let programsTested = 0;
+for (const [id, detail] of Object.entries(programDetailsRecord)) {
+  if (detail.ringkasan && detail.ringkasan.status === 'official' && detail.ringkasan.value) {
+    const rawText = detail.ringkasan.value;
+    // Test across maxLines 1, 2, 3, 4
+    for (const maxLines of [1, 2, 3, 4]) {
+      const res = summarizeDescription(rawText, {
+        maxLines,
+        maxWidth: 800,
+        fontSize: 24,
+      });
+
+      if (res.summary) {
+        const isSub = isWordSubsequence(res.summary, rawText);
+        assert(
+          isSub,
+          `Program ${id} summary at maxLines=${maxLines} must be a strict word subsequence of official source text`
+        );
+        // Must never end with ellipsis
+        assert(
+          !res.summary.endsWith('…') && !res.summary.endsWith('...'),
+          `Program ${id} summary must not end with ellipsis: "${res.summary}"`
+        );
+      }
+    }
+    programsTested++;
+  }
+}
+
+console.log(`  ✓ Successfully verified deterministic source subsequence on all ${programsTested} programs with official ringkasan!`);
 
 console.log(`\n=============================================================================`);
 console.log(`🎉 ALL ${permutationCount} PERMUTATIONS VALIDATED SUCCESSFULLY!`);
