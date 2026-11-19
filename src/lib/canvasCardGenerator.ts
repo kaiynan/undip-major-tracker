@@ -911,11 +911,12 @@ export async function renderResultCard(
     ctx.font = '15px "Geist Sans", sans-serif';
     ctx.fillText(EVENT_NAME, infoX, cursorY + 124);
 
-    // 1-line disclaimer
+    // 1-line disclaimer safely spaced above bottom border
     ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
     ctx.fillStyle = '#FEF08A';
     ctx.font = '14px "Geist Sans", sans-serif';
-    ctx.fillText('Hasil eksplorasi minat akademik — bukan tes psikologi resmi.', width / 2, height - 36);
+    ctx.fillText('Hasil eksplorasi minat akademik — bukan tes psikologi resmi.', width / 2, height - 52);
   }
 
   // =========================================================================
@@ -1098,9 +1099,10 @@ export async function renderResultCard(
 
     // 1-line disclaimer safely spaced from bottom border
     ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
     ctx.fillStyle = '#FEF08A';
     ctx.font = '12px "Geist Sans", sans-serif';
-    ctx.fillText('Hasil eksplorasi minat akademik — bukan tes psikologi resmi.', width / 2, height - 22);
+    ctx.fillText('Hasil eksplorasi minat akademik — bukan tes psikologi resmi.', width / 2, height - 48);
   }
 
   // =========================================================================
@@ -1226,10 +1228,12 @@ export async function renderResultCard(
     ctx.font = '14px "Geist Sans", sans-serif';
     ctx.fillText('Roadshow Sedulur Serang Diponegoro 2027', infoX, leftY + 118);
 
-    // 1-line disclaimer bottom left
+    // 1-line disclaimer bottom left safely spaced from bottom border
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
     ctx.fillStyle = '#FEF08A';
     ctx.font = '13px "Geist Sans", sans-serif';
-    ctx.fillText('Hasil eksplorasi minat akademik — bukan tes psikologi resmi.', padX, height - 36);
+    ctx.fillText('Hasil eksplorasi minat akademik — bukan tes psikologi resmi.', padX, height - 50);
 
     // RIGHT COLUMN: TOP 3 PODIUM CARDS
     let rightY = 64;
