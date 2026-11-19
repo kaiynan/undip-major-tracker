@@ -51,6 +51,7 @@ export function ShareableResultCardModal({
   isOpen,
   onClose,
   programScores,
+  facultyScores,
   programs,
   userSummary,
 }: ShareableResultCardModalProps) {
@@ -107,6 +108,20 @@ export function ShareableResultCardModal({
     });
   }, [programScores, programMap, facultyMap]);
 
+  // Top faculties for landscape card overview
+  const topFaculties = React.useMemo(() => {
+    if (!facultyScores || facultyScores.length === 0) return [];
+    return facultyScores
+      .slice()
+      .sort((a, b) => b.aggregateScore - a.aggregateScore)
+      .slice(0, 2)
+      .map((f) => ({
+        id: f.facultyId,
+        name: facultyMap.get(f.facultyId) || f.facultyId,
+        score: f.aggregateScore,
+      }));
+  }, [facultyScores, facultyMap]);
+
   // RIASEC string
   const riasecString = React.useMemo(() => {
     if (userSummary?.topRiasec && userSummary.topRiasec.length > 0) {
@@ -137,7 +152,9 @@ export function ShareableResultCardModal({
         topPrograms: top3Programs,
         riasecCode: riasecString,
         topDomainLabel: userSummary?.topDomain?.label,
+        topLearningLabel: userSummary?.topLearning?.label,
         topRiasec: userSummary?.topRiasec,
+        topFaculties,
       };
 
       await renderResultCard(fullCanvas, cardData, format, theme);
@@ -209,7 +226,7 @@ export function ShareableResultCardModal({
     retroAudio.playSelect();
     try {
       const blob = await getCanvasBlob(canvasRef.current);
-      const fileName = `hasil-rekomendasi-${format}-${Date.now()}.png`;
+      const fileName = `hasil-seek-${format}-${Date.now()}.png`;
       const result = await shareOrDownloadCard(blob, fileName);
       if (result === 'shared' || result === 'downloaded') {
         showToast('Gambar tersimpan');
@@ -226,7 +243,7 @@ export function ShareableResultCardModal({
     retroAudio.playSelect();
     try {
       const blob = await getCanvasBlob(canvasRef.current);
-      const fileName = `hasil-${APP_NAME_SHORT.toLowerCase().replace(/\s+/g, '-')}-${format}.png`;
+      const fileName = `hasil-seek-${format}.png`;
       downloadBlob(blob, fileName);
       showToast('Gambar tersimpan');
     } catch (err) {
@@ -405,34 +422,34 @@ export function ShareableResultCardModal({
                   type="button"
                   onClick={() => {
                     retroAudio.playSelect();
-                    setTheme('malam');
+                    setTheme('petal');
                   }}
                   className={`flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg text-xs font-bold border transition-colors cursor-pointer min-h-[44px] ${
-                    theme === 'malam'
-                      ? 'bg-[#1E3A8A] text-[#BAE6FD] border-[#38BDF8]'
-                      : 'bg-[#140B07] text-sky-200/70 border-[#78350F]/60 hover:text-white'
+                    theme === 'petal'
+                      ? 'bg-[#731C4C] text-[#FDF2F8] border-[#F472B6]'
+                      : 'bg-[#140B07] text-pink-200/70 border-[#78350F]/60 hover:text-white'
                   }`}
-                  aria-label="Tema Malam (Midnight Blue)"
+                  aria-label="Tema Petal (Blossom Rose)"
                 >
-                  <Moon className="w-3.5 h-3.5 shrink-0 text-sky-400" />
-                  <span className="font-mono text-[11px]">Malam</span>
+                  <Sparkles className="w-3.5 h-3.5 shrink-0 text-pink-400" />
+                  <span className="font-mono text-[11px]">Petal</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => {
                     retroAudio.playSelect();
-                    setTheme('fajar');
+                    setTheme('meadow');
                   }}
                   className={`flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg text-xs font-bold border transition-colors cursor-pointer min-h-[44px] ${
-                    theme === 'fajar'
-                      ? 'bg-[#831843] text-[#FCE7F3] border-[#F472B6]'
-                      : 'bg-[#140B07] text-pink-200/70 border-[#78350F]/60 hover:text-white'
+                    theme === 'meadow'
+                      ? 'bg-[#143D2F] text-[#ECFDF5] border-[#34D399]'
+                      : 'bg-[#140B07] text-emerald-200/70 border-[#78350F]/60 hover:text-white'
                   }`}
-                  aria-label="Tema Fajar (Dawn Magenta)"
+                  aria-label="Tema Meadow (Misty Pine & Sage)"
                 >
-                  <Sunrise className="w-3.5 h-3.5 shrink-0 text-pink-400" />
-                  <span className="font-mono text-[11px]">Fajar</span>
+                  <Sunrise className="w-3.5 h-3.5 shrink-0 text-emerald-400" />
+                  <span className="font-mono text-[11px]">Meadow</span>
                 </button>
               </div>
             </div>
