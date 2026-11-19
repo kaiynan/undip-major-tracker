@@ -179,6 +179,21 @@ async function runExportVerification() {
 
     // 1. Download Story format (1080x1920)
     console.log('  Testing Story Format (1080x1920)...');
+    const storyTitleMeta = await desktopPage.evaluate(() => {
+      const canvases = Array.from(document.querySelectorAll('canvas'));
+      const fullCanvas = canvases.find((c) => c.width === 1080 && c.height === 1920) || canvases[0];
+      return fullCanvas?.__titleMetadata || null;
+    });
+    if (storyTitleMeta) {
+      if (storyTitleMeta.text !== 'SEEK THE UNSEEN') {
+        throw new Error(`Story title must be 'SEEK THE UNSEEN', got '${storyTitleMeta.text}'`);
+      }
+      if (!storyTitleMeta.font.includes('Press Start 2P')) {
+        throw new Error(`Story title font must be Press Start 2P, got '${storyTitleMeta.font}'`);
+      }
+      console.log(`  ✓ Story title verified: "${storyTitleMeta.text}" with ${storyTitleMeta.font} (${storyTitleMeta.actualWidth.toFixed(1)}px <= ${storyTitleMeta.maxWidth}px)`);
+    }
+
     const downloadPromiseStory = desktopPage.waitForEvent('download', { timeout: 10000 });
     const downloadBtn = await desktopPage.$('button:has-text("Unduh PNG")');
     if (!downloadBtn) {
@@ -207,6 +222,21 @@ async function runExportVerification() {
     await squareFormatBtn.click();
     await desktopPage.waitForTimeout(800);
 
+    const squareTitleMeta = await desktopPage.evaluate(() => {
+      const canvases = Array.from(document.querySelectorAll('canvas'));
+      const fullCanvas = canvases.find((c) => c.width === 1080 && c.height === 1080) || canvases[0];
+      return fullCanvas?.__titleMetadata || null;
+    });
+    if (squareTitleMeta) {
+      if (squareTitleMeta.text !== 'SEEK THE UNSEEN') {
+        throw new Error(`Square title must be 'SEEK THE UNSEEN', got '${squareTitleMeta.text}'`);
+      }
+      if (!squareTitleMeta.font.includes('Press Start 2P')) {
+        throw new Error(`Square title font must be Press Start 2P, got '${squareTitleMeta.font}'`);
+      }
+      console.log(`  ✓ Square title verified: "${squareTitleMeta.text}" with ${squareTitleMeta.font} (${squareTitleMeta.actualWidth.toFixed(1)}px <= ${squareTitleMeta.maxWidth}px)`);
+    }
+
     const downloadPromiseSquare = desktopPage.waitForEvent('download', { timeout: 10000 });
     await downloadBtn.click();
     const downloadSquare = await downloadPromiseSquare;
@@ -230,6 +260,21 @@ async function runExportVerification() {
     }
     await landscapeFormatBtn.click();
     await desktopPage.waitForTimeout(800);
+
+    const landscapeTitleMeta = await desktopPage.evaluate(() => {
+      const canvases = Array.from(document.querySelectorAll('canvas'));
+      const fullCanvas = canvases.find((c) => c.width === 1920 && c.height === 1080) || canvases[0];
+      return fullCanvas?.__titleMetadata || null;
+    });
+    if (landscapeTitleMeta) {
+      if (landscapeTitleMeta.text !== 'SEEK THE UNSEEN') {
+        throw new Error(`Landscape title must be 'SEEK THE UNSEEN', got '${landscapeTitleMeta.text}'`);
+      }
+      if (!landscapeTitleMeta.font.includes('Press Start 2P')) {
+        throw new Error(`Landscape title font must be Press Start 2P, got '${landscapeTitleMeta.font}'`);
+      }
+      console.log(`  ✓ Landscape title verified: "${landscapeTitleMeta.text}" with ${landscapeTitleMeta.font} (${landscapeTitleMeta.actualWidth.toFixed(1)}px <= ${landscapeTitleMeta.maxWidth}px)`);
+    }
 
     const downloadPromiseLandscape = desktopPage.waitForEvent('download', { timeout: 10000 });
     await downloadBtn.click();

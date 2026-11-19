@@ -5,7 +5,7 @@
  * Defines the 4 official visual identities:
  * 1. Roadshow 2027 — Primary app and event identity
  * 2. SERADIP — Organizer (Sedulur Serang Diponegoro)
- * 3. Gema Saujana — Partner identity
+ * 3. Gema Saujana — Cabinet identity (Kabinet Sedulur Serang Diponegoro)
  * 4. UNDIP — Academic institution (Universitas Diponegoro)
  */
 
@@ -13,7 +13,7 @@ export interface BrandLogo {
   id: 'roadshow' | 'seradip' | 'gema-saujana' | 'undip';
   name: string;
   shortName?: string;
-  role: 'primary' | 'organizer' | 'partner' | 'institution';
+  role: 'primary' | 'organizer' | 'cabinet' | 'partner' | 'institution';
   description: string;
   src: string;
   width: number;
@@ -48,12 +48,12 @@ export const LOGO_SERADIP: BrandLogo = {
 export const LOGO_GEMA_SAUJANA: BrandLogo = {
   id: 'gema-saujana',
   name: 'Gema Saujana',
-  role: 'partner',
-  description: 'Mitra Penyelenggara',
+  role: 'cabinet',
+  description: 'Kabinet Sedulur Serang Diponegoro',
   src: '/logos/gema-saujana.png',
   width: 635,
   height: 633,
-  alt: 'Logo Gema Saujana',
+  alt: 'Logo Gema Saujana — Kabinet Sedulur Serang Diponegoro',
 };
 
 export const LOGO_UNDIP: BrandLogo = {

@@ -194,7 +194,7 @@ export function PixelIntroOverlay({
                   />
                 </div>
 
-                {/* 2. Supporting Institutional & Partner Logos (UNDIP, SERADIP, Gema Saujana) */}
+                {/* 2. Supporting Institutional, Organizer & Cabinet Logos (UNDIP, SERADIP, Gema Saujana) */}
                 <div className="flex items-center justify-center gap-4 sm:gap-6">
                   {/* Universitas Diponegoro (UNDIP) */}
                   <div className="w-10 h-10 sm:w-12 sm:h-12 flex items-center justify-center shrink-0 drop-shadow-[0_0_6px_rgba(245,158,11,0.2)]">
@@ -220,11 +220,11 @@ export function PixelIntroOverlay({
                     />
                   </div>
 
-                  {/* Gema Saujana */}
+                  {/* Gema Saujana (Kabinet SERADIP) */}
                   <div className="w-10 h-10 sm:w-12 sm:h-12 flex items-center justify-center shrink-0 drop-shadow-[0_0_6px_rgba(245,158,11,0.2)]">
                     <Image
                       src="/logos/gema-saujana.png"
-                      alt="Gema Saujana"
+                      alt="Logo Gema Saujana — Kabinet Sedulur Serang Diponegoro"
                       width={48}
                       height={48}
                       priority

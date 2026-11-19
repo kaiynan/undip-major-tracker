@@ -203,16 +203,27 @@ export async function ensureFontsLoaded(): Promise<void> {
   try {
     await document.fonts.ready;
     const fontSpecs = [
+      '11px "Press Start 2P"',
+      '12px "Press Start 2P"',
+      '13px "Press Start 2P"',
+      '14px "Press Start 2P"',
+      '15px "Press Start 2P"',
       '16px "Press Start 2P"',
       '24px "Press Start 2P"',
+      '28px "Press Start 2P"',
       '32px "Press Start 2P"',
+      '34px "Press Start 2P"',
       '16px "Silkscreen"',
       'bold 24px "Geist Sans"',
+      '22px "Geist Sans"',
       '20px "Geist Sans"',
+      '18px "Geist Sans"',
+      '16px "Geist Sans"',
+      '14px "Geist Sans"',
       'bold 18px "Geist Mono"',
     ];
 
-    await Promise.all(
+    await Promise.allSettled(
       fontSpecs.map((spec) =>
         document.fonts.load(spec).catch((err) => {
           console.warn(`Font load spec ${spec} failed:`, err);
@@ -221,15 +232,153 @@ export async function ensureFontsLoaded(): Promise<void> {
     );
 
     // Validate with document.fonts.check()
-    const criticalChecks = ['16px "Press Start 2P"', '20px "Geist Sans"'];
-    for (const spec of criticalChecks) {
-      if (!document.fonts.check(spec)) {
-        console.warn(`[canvasCardGenerator] Font "${spec}" not yet validated by document.fonts.check.`);
+    const isPixelLoaded =
+      document.fonts.check('16px "Press Start 2P"') ||
+      document.fonts.check('24px "Press Start 2P"') ||
+      document.fonts.check('34px "Press Start 2P"');
+
+    if (!isPixelLoaded) {
+      if (typeof FontFace !== 'undefined') {
+        try {
+          const pixelFont = new FontFace('Press Start 2P', 'url(/fonts/press-start-2p.woff2)');
+          await pixelFont.load();
+          document.fonts.add(pixelFont);
+        } catch (err) {
+          console.error('[canvasCardGenerator] Failed to load Press Start 2P via FontFace API:', err);
+        }
       }
     }
+
+    if (!document.fonts.check('16px "Press Start 2P"')) {
+      throw new Error(
+        '[canvasCardGenerator] Critical pixel font "Press Start 2P" is not loaded. Card export aborted to prevent fallback rendering.'
+      );
+    }
   } catch (err) {
+    if (err instanceof Error && err.message.includes('Critical pixel font')) {
+      throw err;
+    }
     console.warn('[canvasCardGenerator] Font loading encountered an issue:', err);
   }
+}
+
+export interface DrawBrandTitleOptions {
+  x: number;
+  y: number;
+  maxWidth: number;
+  baseFontSize: number;
+  minFontSize?: number;
+  color?: string;
+  textAlign?: CanvasTextAlign;
+  textBaseline?: CanvasTextBaseline;
+}
+
+export interface BrandTitleBoundingBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+export interface BrandTitleResult {
+  text: string;
+  x: number;
+  y: number;
+  fontSize: number;
+  actualWidth: number;
+  actualHeight: number;
+  maxWidth: number;
+  font: string;
+  textAlign: CanvasTextAlign;
+  textBaseline: CanvasTextBaseline;
+  boundingBox: BrandTitleBoundingBox;
+}
+
+export interface CardRenderResult {
+  format: CardFormat;
+  theme: CardTheme;
+  titleMetadata: BrandTitleResult;
+}
+
+/**
+ * Renders the official application brand title ("SEEK THE UNSEEN") with Press Start 2P.
+ * Dynamically fits within maxWidth without ellipsis truncation and calculates deterministic bounding box.
+ */
+export function drawAppBrandTitle(
+  ctx: CanvasRenderingContext2D,
+  options: DrawBrandTitleOptions
+): BrandTitleResult {
+  const text = APP_NAME.toUpperCase();
+  const textAlign = options.textAlign || 'center';
+  const textBaseline = options.textBaseline || 'top';
+  const color = options.color || '#FFFFFF';
+  const minFontSize = options.minFontSize || 12;
+
+  let fontSize = options.baseFontSize;
+  ctx.save();
+  ctx.textAlign = textAlign;
+  ctx.textBaseline = textBaseline;
+  ctx.font = `${fontSize}px "Press Start 2P", monospace`;
+  let metrics = ctx.measureText(text);
+
+  // Auto-fit font size if title exceeds maxWidth, without ellipsis truncation
+  while (metrics.width > options.maxWidth && fontSize > minFontSize) {
+    fontSize -= 1;
+    ctx.font = `${fontSize}px "Press Start 2P", monospace`;
+    metrics = ctx.measureText(text);
+  }
+
+  const actualWidth = metrics.width;
+  const actualHeight = fontSize;
+
+  let left = options.x;
+  if (textAlign === 'center') {
+    left = options.x - actualWidth / 2;
+  } else if (textAlign === 'right') {
+    left = options.x - actualWidth;
+  }
+  const right = left + actualWidth;
+
+  let top = options.y;
+  if (textBaseline === 'middle') {
+    top = options.y - actualHeight / 2;
+  } else if (textBaseline === 'bottom' || textBaseline === 'alphabetic') {
+    top = options.y - actualHeight;
+  }
+  const bottom = top + actualHeight;
+
+  ctx.fillStyle = color;
+  ctx.fillText(text, options.x, options.y);
+  ctx.restore();
+
+  const boundingBox: BrandTitleBoundingBox = {
+    x: left,
+    y: top,
+    width: actualWidth,
+    height: actualHeight,
+    left,
+    top,
+    right,
+    bottom,
+  };
+
+  return {
+    text,
+    x: options.x,
+    y: options.y,
+    fontSize,
+    actualWidth,
+    actualHeight,
+    maxWidth: options.maxWidth,
+    font: `${fontSize}px "Press Start 2P", monospace`,
+    textAlign,
+    textBaseline,
+    boundingBox,
+  };
 }
 
 /**
@@ -458,8 +607,10 @@ export async function renderResultCard(
   data: CardData,
   format: CardFormat = 'story',
   themeId: CardTheme = 'golden-hour'
-): Promise<void> {
+): Promise<CardRenderResult> {
   await ensureFontsLoaded();
+
+  let titleResult!: BrandTitleResult;
 
   const theme = THEMES[themeId] || THEMES['golden-hour'];
 
@@ -547,37 +698,51 @@ export async function renderResultCard(
 
     // 2. Event Header
     ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
     ctx.fillStyle = theme.accentText;
     ctx.font = '13px "Press Start 2P", monospace';
     ctx.fillText('UNIVERSITAS DIPONEGORO • ROADSHOW SERADIP 2027', width / 2, cursorY);
     cursorY += 36;
 
-    // 3. STAGE CLEAR Ribbon
+    // 3. STAGE CLEAR Ribbon (Separated from title with generous margin)
     const ribbonW = 560;
     const ribbonH = 46;
     const ribbonX = (width - ribbonW) / 2;
+    const ribbonY = cursorY;
     ctx.fillStyle = theme.ribbonBg;
-    ctx.fillRect(ribbonX, cursorY - 32, ribbonW, ribbonH);
+    ctx.fillRect(ribbonX, ribbonY, ribbonW, ribbonH);
     ctx.strokeStyle = theme.ribbonBorder;
     ctx.lineWidth = 3;
-    ctx.strokeRect(ribbonX, cursorY - 32, ribbonW, ribbonH);
+    ctx.strokeRect(ribbonX, ribbonY, ribbonW, ribbonH);
 
     ctx.fillStyle = theme.ribbonText;
     ctx.font = '16px "Press Start 2P", monospace';
-    ctx.fillText('★ STAGE CLEAR ★', width / 2, cursorY - 3);
-    cursorY += 48;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('★ STAGE CLEAR ★', width / 2, ribbonY + ribbonH / 2);
 
-    // 4. Main Title: SEEK THE UNSEEN
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = '34px "Press Start 2P", monospace';
-    ctx.fillText(APP_NAME.toUpperCase(), width / 2, cursorY);
-    cursorY += 40;
+    // 4. Main Title: SEEK THE UNSEEN (Rendered cleanly below ribbon without collision)
+    const titleY = ribbonY + ribbonH + 28;
+    titleResult = drawAppBrandTitle(ctx, {
+      x: width / 2,
+      y: titleY,
+      maxWidth: contentW - 40,
+      baseFontSize: 34,
+      minFontSize: 18,
+      textAlign: 'center',
+      textBaseline: 'top',
+      color: '#FFFFFF',
+    });
 
-    // 5. Tagline
+    // 5. Tagline (Proportionally spaced below main title)
+    const taglineY = titleResult.boundingBox.bottom + 20;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
     ctx.font = '22px "Geist Sans", sans-serif';
     ctx.fillStyle = theme.accentText;
-    ctx.fillText(`“${TAGLINE}”`, width / 2, cursorY);
-    cursorY += 48;
+    ctx.fillText(`“${TAGLINE}”`, width / 2, taglineY);
+
+    cursorY = taglineY + 28 + 24;
 
     // 6. Candidate & Dominant Interest Title Box
     const titleBoxH = 135;
@@ -758,33 +923,43 @@ export async function renderResultCard(
   // =========================================================================
   else if (format === 'square') {
     // Top Header: 4 Official Logos + Event Title
-    let cursorY = 46;
+    let cursorY = 40;
 
     // 4 Logos in compact row
-    drawLogoBox(ctx, roadshowImg, 'ROADSHOW', padX, cursorY, 38, 38, theme.accentText);
-    drawLogoBox(ctx, undipImg, 'UNDIP', padX + 50, cursorY + 3, 32, 32, theme.accentText);
-    drawLogoBox(ctx, seradipImg, 'SERADIP', padX + 90, cursorY + 3, 32, 32, theme.accentText);
-    drawLogoBox(ctx, gemaImg, 'GEMA', padX + 130, cursorY + 3, 32, 32, theme.accentText);
+    drawLogoBox(ctx, roadshowImg, 'ROADSHOW', padX, cursorY, 36, 36, theme.accentText);
+    drawLogoBox(ctx, undipImg, 'UNDIP', padX + 48, cursorY + 2, 32, 32, theme.accentText);
+    drawLogoBox(ctx, seradipImg, 'SERADIP', padX + 88, cursorY + 2, 32, 32, theme.accentText);
+    drawLogoBox(ctx, gemaImg, 'GEMA', padX + 128, cursorY + 2, 32, 32, theme.accentText);
 
     // Event title top right
     ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
     ctx.fillStyle = theme.accentText;
     ctx.font = '11px "Press Start 2P", monospace';
-    ctx.fillText('ROADSHOW SERADIP 2027', width - padX, cursorY + 22);
+    ctx.fillText('ROADSHOW SERADIP 2027', width - padX, cursorY + 18);
 
-    cursorY += 52;
+    // App Name: SEEK THE UNSEEN (Proportionally spaced below logos, no collision)
+    const titleY = cursorY + 46;
+    titleResult = drawAppBrandTitle(ctx, {
+      x: width / 2,
+      y: titleY,
+      maxWidth: contentW - 20,
+      baseFontSize: 24,
+      minFontSize: 16,
+      textAlign: 'center',
+      textBaseline: 'top',
+      color: '#FFFFFF',
+    });
 
-    // App Name Large + STAGE CLEAR
+    // Tagline & STAGE CLEAR row below title
+    const taglineY = titleResult.boundingBox.bottom + 12;
     ctx.textAlign = 'center';
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = '24px "Press Start 2P", monospace';
-    ctx.fillText(APP_NAME.toUpperCase(), width / 2, cursorY);
-    cursorY += 26;
-
+    ctx.textBaseline = 'top';
     ctx.font = '14px "Geist Sans", sans-serif';
     ctx.fillStyle = theme.accentText;
-    ctx.fillText(`“${TAGLINE}” • ★ STAGE CLEAR ★`, width / 2, cursorY);
-    cursorY += 30;
+    ctx.fillText(`“${TAGLINE}” • ★ STAGE CLEAR ★`, width / 2, taglineY);
+
+    cursorY = taglineY + 20 + 12;
 
     // Candidate Headline & Interest Title Strip
     ctx.fillStyle = theme.cardBg1;
@@ -953,34 +1128,50 @@ export async function renderResultCard(
 
     // 2. Event Tag
     ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
     ctx.fillStyle = theme.accentText;
     ctx.font = '12px "Press Start 2P", monospace';
     ctx.fillText('UNIVERSITAS DIPONEGORO • ROADSHOW SERADIP 2027', padX, leftY);
-    leftY += 36;
+    leftY += 32;
 
     // 3. STAGE CLEAR Ribbon (Separated from title by ample margin)
+    const ribbonTop = leftY;
+    const ribbonW = 380;
+    const ribbonH = 36;
     ctx.fillStyle = theme.ribbonBg;
-    ctx.fillRect(padX, leftY - 24, 400, 36);
+    ctx.fillRect(padX, ribbonTop, ribbonW, ribbonH);
     ctx.strokeStyle = theme.ribbonBorder;
     ctx.lineWidth = 2;
-    ctx.strokeRect(padX, leftY - 24, 400, 36);
+    ctx.strokeRect(padX, ribbonTop, ribbonW, ribbonH);
 
     ctx.fillStyle = theme.ribbonText;
     ctx.font = '14px "Press Start 2P", monospace';
-    ctx.fillText('★ STAGE CLEAR ★', padX + 24, leftY + 1);
-    leftY += 46;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('★ STAGE CLEAR ★', padX + 24, ribbonTop + ribbonH / 2);
 
-    // 4. Title: SEEK THE UNSEEN
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = '34px "Press Start 2P", monospace';
-    ctx.fillText(APP_NAME.toUpperCase(), padX, leftY);
-    leftY += 34;
+    // 4. Title: SEEK THE UNSEEN (Cleanly positioned below ribbon within leftColW)
+    const titleY = ribbonTop + ribbonH + 20;
+    titleResult = drawAppBrandTitle(ctx, {
+      x: padX,
+      y: titleY,
+      maxWidth: leftColW,
+      baseFontSize: 32,
+      minFontSize: 18,
+      textAlign: 'left',
+      textBaseline: 'top',
+      color: '#FFFFFF',
+    });
 
     // 5. Tagline
+    const taglineY = titleResult.boundingBox.bottom + 14;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
     ctx.font = '18px "Geist Sans", sans-serif';
     ctx.fillStyle = theme.accentText;
-    ctx.fillText(`“${TAGLINE}”`, padX, leftY);
-    leftY += 44;
+    ctx.fillText(`“${TAGLINE}”`, padX, taglineY);
+
+    leftY = taglineY + 24 + 18;
 
     // 6. Interest Profile Box (Left Column)
     const profileH = 220;
@@ -1153,6 +1344,13 @@ export async function renderResultCard(
       rightY += cardH + 18;
     }
   }
+
+  (canvas as unknown as { __titleMetadata?: BrandTitleResult }).__titleMetadata = titleResult;
+  return {
+    format,
+    theme: themeId,
+    titleMetadata: titleResult,
+  };
 }
 
 /**

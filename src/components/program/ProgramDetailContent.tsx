@@ -189,21 +189,30 @@ export function ProgramDetailContent({ programId }: ProgramDetailContentProps) {
                 </span>
               </div>
             ) : score ? (
-              <div className="bg-[#190E08] p-4 sm:p-6 rounded-2xl border-2 border-[#78350F] text-center shrink-0 w-full sm:w-auto lg:w-48 shadow-inner flex sm:flex-col items-center justify-between sm:justify-center gap-3">
-                <div className="text-left sm:text-center">
-                  <div className="text-[10px] uppercase tracking-wider font-bold text-amber-300/80">
+              <div
+                data-testid="program-match-card"
+                className="bg-[#190E08] p-4 sm:p-5 rounded-2xl border-2 border-[#78350F] text-center shrink-0 w-full sm:w-auto sm:min-w-[13.5rem] lg:w-60 shadow-inner flex sm:flex-col items-center justify-between sm:justify-center gap-3 sm:gap-4"
+              >
+                <div className="text-left sm:text-center min-w-0">
+                  <div className="text-[10px] sm:text-[11px] uppercase tracking-wider font-bold text-amber-300/80">
                     Kecocokan Minat
                   </div>
-                  <div className="text-3xl sm:text-4xl font-black text-amber-400 mt-0.5 sm:mt-1 font-pixel">
+                  <div
+                    data-testid="program-match-score"
+                    className="text-xl sm:text-2xl lg:text-2xl xl:text-3xl font-black text-amber-400 mt-1 font-pixel whitespace-nowrap tracking-tight"
+                  >
                     {score.totalScore}%
                   </div>
                 </div>
-                <div className="sm:mt-3 flex flex-col items-center justify-center">
+                <div className="flex flex-col items-center justify-center shrink-0">
                   <TierBadge tier={score.tier} size="md" showHelpText={score.tier === 'D'} />
                 </div>
               </div>
             ) : (
-              <div className="bg-[#190E08] p-4 sm:p-5 rounded-2xl border-2 border-[#78350F] text-center shrink-0 w-full sm:w-auto lg:w-48 text-xs text-amber-200/80 flex flex-col items-center justify-center shadow-inner">
+              <div
+                data-testid="program-match-card-empty"
+                className="bg-[#190E08] p-4 sm:p-5 rounded-2xl border-2 border-[#78350F] text-center shrink-0 w-full sm:w-auto sm:min-w-[13.5rem] lg:w-60 text-xs text-amber-200/80 flex flex-col items-center justify-center shadow-inner"
+              >
                 <Compass className="w-6 h-6 sm:w-7 sm:h-7 text-amber-400 mb-1.5 sm:mb-2" />
                 <span className="font-bold text-[#FFFBEB]">Belum Ada Skor</span>
                 <span className="text-[11px] text-amber-200/60 mt-1">Isi kuisioner untuk melihat kecocokan minatmu.</span>

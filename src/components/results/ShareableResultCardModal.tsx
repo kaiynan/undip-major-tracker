@@ -490,7 +490,7 @@ export function ShareableResultCardModal({
             </div>
 
             {/* Hidden full-res rendering canvas */}
-            <canvas ref={canvasRef} className="hidden" />
+            <canvas ref={canvasRef} data-testid="full-export-canvas" className="hidden" />
           </div>
 
           {/* Action buttons */}

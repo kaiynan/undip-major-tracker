@@ -131,7 +131,7 @@ export function PixelTentangKamiScene() {
               Sinergi Penyelenggaraan Roadshow 2027
             </h3>
             <p className="text-xs text-amber-100/75 mt-2 leading-relaxed">
-              Program eksplorasi ini terlaksana atas kolaborasi erat komunitas mahasiswa daerah, institusi perguruan tinggi, dan mitra pendukung:
+              Program eksplorasi ini terlaksana atas kolaborasi erat komunitas mahasiswa daerah, kabinet penyelenggara, dan institusi perguruan tinggi:
             </p>
           </div>
 
@@ -139,6 +139,7 @@ export function PixelTentangKamiScene() {
             {OFFICIAL_LOGOS.map((logo) => (
               <div
                 key={logo.id}
+                data-testid={`brand-logo-${logo.id}`}
                 className="bg-[#1A0E08] border border-[#78350F] p-4 flex flex-col items-center text-center justify-between h-full min-h-[170px] shadow-[2px_2px_0_0_#0F0804]"
               >
                 <div className="w-16 h-16 sm:w-20 sm:h-20 flex items-center justify-center p-2 mb-2 bg-[#2A160E] border border-[#78350F]/60">
@@ -152,7 +153,7 @@ export function PixelTentangKamiScene() {
                 </div>
                 <div>
                   <span className="font-pixel text-[8px] bg-[#9A3412] text-[#FDE68A] px-2 py-0.5 border border-[#F59E0B] inline-block mb-1.5 uppercase">
-                    {logo.role}
+                    {logo.role.toUpperCase()}
                   </span>
                   <h4 className="font-pixel text-xs text-white mb-1">{logo.name}</h4>
                   <p className="text-[11px] text-amber-100/70 font-mono">{logo.description}</p>
