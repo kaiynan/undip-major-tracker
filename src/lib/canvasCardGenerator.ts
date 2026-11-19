@@ -22,7 +22,6 @@
 
 import {
   APP_NAME,
-  APP_NAME_SHORT,
   TAGLINE,
   THEME,
   EVENT_NAME,
@@ -64,7 +63,7 @@ export interface Rect {
   h: number;
 }
 
-export interface SafeRect extends Rect {}
+export type SafeRect = Rect;
 
 export function getSafeRect(width: number, height: number): SafeRect {
   return {
@@ -1337,7 +1336,7 @@ function layoutLandscapeCard(data: CardData, ctx: CanvasRenderingContext2D | nul
   const chipFont = 20; // Prompt N Section 4: text >= 20px
   let chipsYPos = facultyChipsY + 28;
   let chipsCurX = safe.x + 16;
-  let chipsRowHeight = 40;
+  const chipsRowHeight = 40;
   const maxChipsRowW = leftColW - 32;
 
   const measuredChips = rawChips.map((fac) => {

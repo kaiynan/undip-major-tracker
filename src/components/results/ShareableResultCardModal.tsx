@@ -4,7 +4,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Modal } from '@/components/ui/Modal';
 import { ProgramScore, FacultyScore, StudyProgram } from '@/data/types';
 import { faculties } from '@/data/faculties';
-import { APP_NAME, APP_NAME_SHORT, EVENT_NAME } from '@/config/brand';
+import { APP_NAME, EVENT_NAME } from '@/config/brand';
 import {
   CardFormat,
   CardTheme,
@@ -26,7 +26,6 @@ import {
   Square,
   Monitor,
   Sun,
-  Moon,
   Sunrise,
   Sparkles,
   FileText,
@@ -196,7 +195,7 @@ export function ShareableResultCardModal({
     } catch (err) {
       console.error('Failed to render result card on canvas:', err);
     }
-  }, [isOpen, format, theme, nickname, top3Programs, riasecString, userSummary]);
+  }, [isOpen, format, theme, nickname, top3Programs, topFaculties, riasecString, userSummary]);
 
   useEffect(() => {
     let cancelled = false;

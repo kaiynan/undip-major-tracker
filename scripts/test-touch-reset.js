@@ -1,11 +1,42 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { chromium, devices } = require('playwright');
+const http = require('http');
+const { spawn } = require('child_process');
+const path = require('path');
 
-const BASE_URL = process.env.BASE_URL || 'http://localhost:3000';
+const PORT = 3222;
+const BASE_URL = process.env.BASE_URL || `http://localhost:${PORT}`;
+
+function isServerRunning() {
+  return new Promise((resolve) => {
+    const req = http.request(
+      { host: 'localhost', port: PORT, path: '/', method: 'HEAD', timeout: 1000 },
+      (res) => resolve(res.statusCode >= 200 && res.statusCode < 500)
+    );
+    req.on('error', () => resolve(false));
+    req.on('timeout', () => { req.destroy(); resolve(false); });
+    req.end();
+  });
+}
 
 async function testTouchResetButtons() {
   console.log('🚀 Running Touch Reset Verification across all reset controls...');
+
+  let serverProcess = null;
+  const running = await isServerRunning();
+  if (!running && BASE_URL.includes(`:${PORT}`)) {
+    console.log(`[INFO] Server not detected on port ${PORT}. Spawning scripts/serve-out.js...`);
+    serverProcess = spawn('node', [path.join(__dirname, 'serve-out.js'), path.join(__dirname, '..', 'out'), String(PORT)], {
+      stdio: 'pipe',
+    });
+    for (let i = 0; i < 30; i++) {
+      await new Promise((r) => setTimeout(r, 200));
+      if (await isServerRunning()) break;
+    }
+  }
+
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
   const pixel5 = devices['Pixel 5']; // 393 x 851, hasTouch: true
 
   const context = await browser.newContext({
@@ -216,8 +247,13 @@ async function testTouchResetButtons() {
     console.log('  ✓ Reset Filter button passed!');
   }
 
-  await browser.close();
   console.log('\n🎉 ALL TOUCH RESET CONTROLS VERIFIED AND WORKING ON PHONES!');
+  } finally {
+    await browser.close();
+    if (serverProcess) {
+      serverProcess.kill();
+    }
+  }
 }
 
 testTouchResetButtons().catch((err) => {

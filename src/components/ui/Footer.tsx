@@ -50,7 +50,7 @@ export function Footer() {
             {/* Official Institutional & Partner Logos */}
             <div className="pt-2">
               <span className="font-pixel text-[8px] text-amber-200/60 uppercase tracking-widest block mb-2">
-                Penyelenggara & Mitra Resmi
+                Penyelenggara & Institusi Resmi
               </span>
               <div className="flex items-center gap-4 flex-wrap">
                 <div className="flex items-center gap-1.5 bg-[#0A1428] border border-[#1E3A8A] px-2 py-1 shadow-[1px_1px_0_0_#000]">
