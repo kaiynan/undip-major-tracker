@@ -25,13 +25,13 @@ const path = require('path');
 const { execSync } = require('child_process');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
-const DOCS_ROUND15_DIR = path.join(ROOT_DIR, 'docs', 'round15');
+const DOCS_ROUND16_DIR = path.join(ROOT_DIR, 'docs', 'round16');
 const FONTS_DIR = path.join(ROOT_DIR, 'public', 'fonts');
 const LOGOS_DIR = path.join(ROOT_DIR, 'public', 'logos');
 const ARTIFACTS_DIR = path.join(ROOT_DIR, 'test-artifacts');
 
-if (!fs.existsSync(DOCS_ROUND15_DIR)) {
-  fs.mkdirSync(DOCS_ROUND15_DIR, { recursive: true });
+if (!fs.existsSync(DOCS_ROUND16_DIR)) {
+  fs.mkdirSync(DOCS_ROUND16_DIR, { recursive: true });
 }
 if (!fs.existsSync(ARTIFACTS_DIR)) {
   fs.mkdirSync(ARTIFACTS_DIR, { recursive: true });
@@ -303,13 +303,14 @@ const OWNER_CASES_DATA = {
   ],
   topFaculties: [
     { id: 'fkm', name: 'Fakultas Kesehatan Masyarakat', score: 85 },
-    { id: 'ft', name: 'Fakultas Teknik', score: 83 },
+    { id: 'fk', name: 'Fakultas Kedokteran', score: 83 },
+    { id: 'fpp', name: 'Fakultas Peternakan dan Pertanian', score: 81 },
   ],
   topPrograms: [
     {
       rank: 1,
       programId: 'fkm-k3',
-      name: 'Keselamatan dan Kesehatan Kerja',
+      name: 'Keselamatan dan Kesehatan Kerja (K3)',
       facultyName: 'Fakultas Kesehatan Masyarakat',
       degreeLevel: 'S1',
       score: 88.5,
@@ -318,23 +319,23 @@ const OWNER_CASES_DATA = {
     },
     {
       rank: 2,
-      programId: 'ft-pwk',
-      name: 'Perencanaan Wilayah dan Kota',
-      facultyName: 'Fakultas Teknik',
+      programId: 'fk-gizi',
+      name: 'Ilmu Gizi',
+      facultyName: 'Fakultas Kedokteran',
       degreeLevel: 'S1',
       score: 85.2,
       tier: 'TIER A',
-      primaryReason: 'Fokus analisis spasial wilayah, lingkungan, dan infrastruktur kota.',
+      primaryReason: 'Nutrisi klinik, terapi diet medis, dan manajemen gizi masyarakat.',
     },
     {
       rank: 3,
-      programId: 'sv-ptp',
-      name: 'Perencanaan Tata Ruang dan Pertanahan',
-      facultyName: 'Sekolah Vokasi',
-      degreeLevel: 'D4',
+      programId: 'fpp-tek-pangan',
+      name: 'Teknologi Pangan',
+      facultyName: 'Fakultas Peternakan dan Pertanian',
+      degreeLevel: 'S1',
       score: 81.7,
       tier: 'TIER A',
-      primaryReason: 'Survei kadaster dan administrasi pertanahan terapan.',
+      primaryReason: 'Rekayasa proses pengolahan, pengemasan, dan sistem keamanan pangan.',
     },
   ],
 };
@@ -446,10 +447,16 @@ const NO_DESC_DATA = {
 };
 
 const RENDER_TASKS = [
-  // Owner Cases Across All 3 Formats (Prompt N Section 6.2)
-  { id: 'seek-story-owner-cases', format: 'story', theme: 'golden-hour', data: OWNER_CASES_DATA },
-  { id: 'seek-square-owner-cases', format: 'square', theme: 'petal', data: OWNER_CASES_DATA },
-  { id: 'seek-landscape-owner-cases', format: 'landscape', theme: 'meadow', data: OWNER_CASES_DATA },
+  // Owner Cases Across All 3 Formats x 3 Themes (Prompt O Section 4: K3, Gizi, Tekpan)
+  { id: 'seek-story-owner-meadow', format: 'story', theme: 'meadow', data: OWNER_CASES_DATA },
+  { id: 'seek-story-owner-golden-hour', format: 'story', theme: 'golden-hour', data: OWNER_CASES_DATA },
+  { id: 'seek-story-owner-petal', format: 'story', theme: 'petal', data: OWNER_CASES_DATA },
+  { id: 'seek-square-owner-meadow', format: 'square', theme: 'meadow', data: OWNER_CASES_DATA },
+  { id: 'seek-square-owner-golden-hour', format: 'square', theme: 'golden-hour', data: OWNER_CASES_DATA },
+  { id: 'seek-square-owner-petal', format: 'square', theme: 'petal', data: OWNER_CASES_DATA },
+  { id: 'seek-landscape-owner-meadow', format: 'landscape', theme: 'meadow', data: OWNER_CASES_DATA },
+  { id: 'seek-landscape-owner-golden-hour', format: 'landscape', theme: 'golden-hour', data: OWNER_CASES_DATA },
+  { id: 'seek-landscape-owner-petal', format: 'landscape', theme: 'petal', data: OWNER_CASES_DATA },
 
   // 9 Core Permutations (3 Formats x 3 Themes)
   { id: 'seek-story-golden-hour', format: 'story', theme: 'golden-hour', data: STANDARD_DATA },
@@ -462,7 +469,7 @@ const RENDER_TASKS = [
   { id: 'seek-landscape-petal', format: 'landscape', theme: 'petal', data: STANDARD_DATA },
   { id: 'seek-landscape-meadow', format: 'landscape', theme: 'meadow', data: STANDARD_DATA },
 
-  // Stress Edge Cases (Prompt N Section 6.2)
+  // Stress Edge Cases (Prompt O Section 3 & 4)
   { id: 'seek-story-three-long', format: 'story', theme: 'golden-hour', data: THREE_LONG_DATA },
   { id: 'seek-square-three-long', format: 'square', theme: 'golden-hour', data: THREE_LONG_DATA },
   { id: 'seek-landscape-three-long', format: 'landscape', theme: 'golden-hour', data: THREE_LONG_DATA },
@@ -553,7 +560,7 @@ async function main() {
   await page.setContent(harnessHtml, { waitUntil: 'load' });
   await page.evaluate(() => document.fonts.ready);
 
-  console.log(`\n[STEP 4] Rendering and verifying ${RENDER_TASKS.length} cards into docs/round15/...`);
+  console.log(`\n[STEP 4] Rendering and verifying ${RENDER_TASKS.length} cards into docs/round16/...`);
   console.log('-----------------------------------------------------------------------------');
 
   let successCount = 0;
@@ -593,9 +600,9 @@ async function main() {
     const sizeMB = (buffer.length / (1024 * 1024)).toFixed(2);
     const duration = Date.now() - startTime;
 
-    // 3. Save PNG to docs/round15/
+    // 3. Save PNG to docs/round16/
     const outFileName = `${task.id}.png`;
-    const outFilePath = path.join(DOCS_ROUND15_DIR, outFileName);
+    const outFilePath = path.join(DOCS_ROUND16_DIR, outFileName);
     fs.writeFileSync(outFilePath, buffer);
 
     // 4. Verification Assertions
@@ -618,10 +625,10 @@ async function main() {
   await browser.close();
 
   console.log('-----------------------------------------------------------------------------');
-  console.log(`🎉 ALL ${successCount}/${RENDER_TASKS.length} CARDS RENDERED & VERIFIED IN DOCS/ROUND15/!`);
+  console.log(`🎉 ALL ${successCount}/${RENDER_TASKS.length} CARDS RENDERED & VERIFIED IN DOCS/ROUND16/!`);
   console.log(`  ✓ 100% of QR codes decoded and matched "${SITE_URL}"`);
   console.log(`  ✓ All card image file sizes <= 2.5 MB (Average: ~350-850 KB)`);
-  console.log(`  ✓ Output directory: docs/round15/`);
+  console.log(`  ✓ Output directory: docs/round16/`);
 }
 
 main().catch((err) => {

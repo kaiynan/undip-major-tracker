@@ -33,6 +33,10 @@ import {
 } from '../src/lib/canvasCardGenerator';
 import { PALETTE, THEME_PALETTES } from '../src/config/palette';
 import { programDetailsRecord } from '../src/data/programDetails';
+import { chromium } from 'playwright';
+import fs from 'fs';
+import path from 'path';
+import { execSync } from 'child_process';
 
 // =============================================================================
 // WCAG 2.1 Contrast Ratio Calculator
@@ -571,6 +575,34 @@ FORMATS.forEach((format) => {
             card.reasonRect.y + card.reasonRect.h <= card.rect.y + card.rect.h,
             `${tag} Card #${idx + 1} reason bottom (${card.reasonRect.y + card.reasonRect.h}) must be <= card bottom (${card.rect.y + card.rect.h})`
           );
+
+          // Check 11e: Horizontal bounding inside program cards (Prompt O Section 1 & 2)
+          const padCard = format === 'square' ? 14 : 20;
+          const cardInnerRight = card.rect.x + card.rect.w - padCard;
+          assert(
+            card.nameRect.x + card.nameRect.w <= cardInnerRight,
+            `${tag} Card #${idx + 1} name right (${card.nameRect.x + card.nameRect.w}) must be <= card inner right (${cardInnerRight})`
+          );
+          assert(
+            card.facultyRect.x + card.facultyRect.w <= cardInnerRight,
+            `${tag} Card #${idx + 1} faculty right (${card.facultyRect.x + card.facultyRect.w}) must be <= card inner right (${cardInnerRight})`
+          );
+          if (card.descRect) {
+            assert(
+              card.descRect.x + card.descRect.w <= cardInnerRight,
+              `${tag} Card #${idx + 1} desc right (${card.descRect.x + card.descRect.w}) must be <= card inner right (${cardInnerRight})`
+            );
+          }
+          if (card.prospectsRect) {
+            assert(
+              card.prospectsRect.x + card.prospectsRect.w <= cardInnerRight,
+              `${tag} Card #${idx + 1} prospects right (${card.prospectsRect.x + card.prospectsRect.w}) must be <= card inner right (${cardInnerRight})`
+            );
+          }
+          assert(
+            card.reasonRect.x + card.reasonRect.w <= cardInnerRight,
+            `${tag} Card #${idx + 1} reason right (${card.reasonRect.x + card.reasonRect.w}) must be <= card inner right (${cardInnerRight})`
+          );
         });
 
         // Check 11c: Card-to-card gap strictly equals GAP_CARD (24px) (Prompt N Section 2 item 2)
@@ -727,6 +759,497 @@ for (const [id, detail] of Object.entries(programDetailsRecord)) {
 console.log(`  ✓ Successfully verified deterministic source subsequence on all ${programsTested} programs with official ringkasan!`);
 
 console.log(`\n=============================================================================`);
-console.log(`🎉 ALL ${permutationCount} PERMUTATIONS VALIDATED SUCCESSFULLY!`);
-console.log(`Total assertions passed: ${passedChecks}/${totalChecks} (100%)`);
+console.log(`🎉 ALL ${permutationCount} PERMUTATIONS VALIDATED (PURE GEOMETRY)!`);
+console.log(`Total pure geometry assertions passed: ${passedChecks}/${totalChecks} (100%)`);
 console.log(`=============================================================================\n`);
+
+// =============================================================================
+// SECTION 5: Pixel-Based Text Bounding & Overflow Diff Test (Prompt O Section 3)
+// =============================================================================
+
+const ROOT_DIR = path.resolve(__dirname, '..');
+const FONTS_DIR = path.join(ROOT_DIR, 'public', 'fonts');
+const LOGOS_DIR = path.join(ROOT_DIR, 'public', 'logos');
+const ARTIFACTS_DIR = path.join(ROOT_DIR, 'test-artifacts');
+
+if (!fs.existsSync(ARTIFACTS_DIR)) {
+  fs.mkdirSync(ARTIFACTS_DIR, { recursive: true });
+}
+
+// 1. Bundle canvasCardGenerator.ts
+console.log('[SECTION 5] Pixel-Based Text Overflow & Boundary Verification Suite (Prompt O)');
+console.log('  Bundling canvasCardGenerator.ts with esbuild...');
+const bundlePath = path.join(ARTIFACTS_DIR, 'card-gen-bundle.js');
+execSync(
+  `npx esbuild src/lib/canvasCardGenerator.ts --bundle --format=iife --global-name=CardGen --outfile="${bundlePath}"`,
+  { cwd: ROOT_DIR, stdio: 'pipe' }
+);
+const bundleCode = fs.readFileSync(bundlePath, 'utf8');
+
+// 2. Load base64 fonts & logos
+const pressStartBase64 = fs.readFileSync(path.join(FONTS_DIR, 'press-start-2p.woff2')).toString('base64');
+const silkscreen400Base64 = fs.readFileSync(path.join(FONTS_DIR, 'silkscreen-400.woff2')).toString('base64');
+const silkscreen700Base64 = fs.readFileSync(path.join(FONTS_DIR, 'silkscreen-700.woff2')).toString('base64');
+const geistSansBase64 = fs.readFileSync(path.join(FONTS_DIR, 'geist-sans.woff2')).toString('base64');
+const geistMonoBase64 = fs.readFileSync(path.join(FONTS_DIR, 'geist-mono.woff2')).toString('base64');
+
+const roadshowLogoBase64 = fs.readFileSync(path.join(LOGOS_DIR, 'roadshow.png')).toString('base64');
+const seradipLogoBase64 = fs.readFileSync(path.join(LOGOS_DIR, 'seradip.png')).toString('base64');
+const undipLogoBase64 = fs.readFileSync(path.join(LOGOS_DIR, 'undip.png')).toString('base64');
+const saujanaLogoBase64 = fs.readFileSync(path.join(LOGOS_DIR, 'gema-saujana.png')).toString('base64');
+
+const OWNER_STRESS_DATA: CardData = {
+  nickname: 'Sedulur Undip',
+  riasecCode: 'R / I / E',
+  topRiasec: [
+    { code: 'R', label: 'Realistik', score: 88 },
+    { code: 'I', label: 'Investigatif', score: 82 },
+    { code: 'E', label: 'Enterprising', score: 75 },
+  ],
+  topFaculties: [
+    { id: 'fkm', name: 'Fakultas Kesehatan Masyarakat', score: 85 },
+    { id: 'fk', name: 'Fakultas Kedokteran', score: 83 },
+    { id: 'fpp', name: 'Fakultas Peternakan dan Pertanian', score: 81 },
+  ],
+  topPrograms: [
+    {
+      rank: 1,
+      programId: 'fkm-k3',
+      name: 'Keselamatan dan Kesehatan Kerja (K3)',
+      facultyName: 'Fakultas Kesehatan Masyarakat',
+      degreeLevel: 'S1',
+      score: 88.5,
+      tier: 'TIER S',
+      primaryReason: 'Spesialisasi manajemen keselamatan kerja dan proteksi lingkungan.',
+    },
+    {
+      rank: 2,
+      programId: 'fk-gizi',
+      name: 'Ilmu Gizi',
+      facultyName: 'Fakultas Kedokteran',
+      degreeLevel: 'S1',
+      score: 85.2,
+      tier: 'TIER A',
+      primaryReason: 'Nutrisi klinik, terapi diet medis, dan manajemen gizi masyarakat.',
+    },
+    {
+      rank: 3,
+      programId: 'fpp-tek-pangan',
+      name: 'Teknologi Pangan',
+      facultyName: 'Fakultas Peternakan dan Pertanian',
+      degreeLevel: 'S1',
+      score: 81.7,
+      tier: 'TIER A',
+      primaryReason: 'Rekayasa proses pengolahan, pengemasan, dan sistem keamanan pangan.',
+    },
+  ],
+};
+
+const STRESS_DATASETS: Array<{ name: string; data: CardData }> = [
+  {
+    name: "1. Owner's 3 Programs (K3 / Gizi / Tekpan)",
+    data: OWNER_STRESS_DATA,
+  },
+  {
+    name: '2. Longest Ringkasan (Hukum / Komunikasi / Manajemen)',
+    data: {
+      nickname: 'Siti Rahayu',
+      riasecCode: 'S / E / C',
+      topRiasec: [
+        { code: 'S', label: 'Sosial', score: 88 },
+        { code: 'E', label: 'Enterprising', score: 84 },
+        { code: 'C', label: 'Konvensional', score: 80 },
+      ],
+      topPrograms: [
+        {
+          rank: 1,
+          programId: 'fh-hukum',
+          name: 'Hukum',
+          facultyName: 'Fakultas Hukum',
+          degreeLevel: 'S1',
+          score: 89.6,
+          tier: 'TIER S',
+          primaryReason: 'Analisis kepatuhan hukum, advokasi regulasi, dan keadilan sistem.',
+        },
+        {
+          rank: 2,
+          programId: 'fisip-komunikasi',
+          name: 'Ilmu Komunikasi',
+          facultyName: 'Fakultas Ilmu Sosial dan Ilmu Politik',
+          degreeLevel: 'S1',
+          score: 84.8,
+          tier: 'TIER A',
+          primaryReason: 'Komunikasi strategis dan relasi publik institusi terpercaya.',
+        },
+        {
+          rank: 3,
+          programId: 'feb-manajemen',
+          name: 'Manajemen',
+          facultyName: 'Fakultas Ekonomika dan Bisnis',
+          degreeLevel: 'S1',
+          score: 80.5,
+          tier: 'TIER A',
+          primaryReason: 'Tata kelola operasional dan kepemimpinan strategis organisasi.',
+        },
+      ],
+    },
+  },
+  {
+    name: '3. Longest Title (TISPA 61 chars)',
+    data: {
+      nickname: 'Aulia Rahma',
+      riasecCode: 'R / I / E',
+      topRiasec: [
+        { code: 'R', label: 'Realistik', score: 88 },
+        { code: 'I', label: 'Investigatif', score: 76 },
+        { code: 'E', label: 'Enterprising', score: 62 },
+      ],
+      topPrograms: [
+        {
+          rank: 1,
+          programId: 'sv-tispa',
+          name: 'Teknik Infrastruktur Sipil dan Perancangan Arsitektur (TISPA)',
+          facultyName: 'Sekolah Vokasi',
+          degreeLevel: 'D4',
+          score: 89.5,
+          tier: 'TIER S',
+          primaryReason: 'Selaras dengan minat rekayasa fisik terapan dan desain struktural.',
+        },
+        {
+          rank: 2,
+          programId: 'ft-pwk',
+          name: 'Perencanaan Wilayah dan Kota',
+          facultyName: 'Fakultas Teknik',
+          degreeLevel: 'S1',
+          score: 83.2,
+          tier: 'TIER A',
+          primaryReason: 'Analisis tata ruang dan pengembangan wilayah kota berkelanjutan.',
+        },
+        {
+          rank: 3,
+          programId: 'ft-arsitektur',
+          name: 'Arsitektur',
+          facultyName: 'Fakultas Teknik',
+          degreeLevel: 'S1',
+          score: 78.1,
+          tier: 'TIER A',
+          primaryReason: 'Komposisi ruang artistik dan rekayasa bangunan humanis.',
+        },
+      ],
+    },
+  },
+  {
+    name: '4. Longest Prospek (Psikologi 268 chars)',
+    data: {
+      nickname: 'Nadia Putri',
+      riasecCode: 'S / I / A',
+      topRiasec: [
+        { code: 'S', label: 'Sosial', score: 92 },
+        { code: 'I', label: 'Investigatif', score: 85 },
+        { code: 'A', label: 'Artistik', score: 78 },
+      ],
+      topPrograms: [
+        {
+          rank: 1,
+          programId: 'fpsi-psikologi',
+          name: 'Psikologi',
+          facultyName: 'Fakultas Psikologi',
+          degreeLevel: 'S1',
+          score: 91.4,
+          tier: 'TIER S',
+          primaryReason: 'Asesmen perilaku manusia, konseling klinis, dan dinamika organisasi.',
+        },
+        {
+          rank: 2,
+          programId: 'fk-gizi',
+          name: 'Ilmu Gizi',
+          facultyName: 'Fakultas Kedokteran',
+          degreeLevel: 'S1',
+          score: 85.0,
+          tier: 'TIER A',
+          primaryReason: 'Nutrisi klinik, terapi diet medis, dan manajemen gizi masyarakat.',
+        },
+        {
+          rank: 3,
+          programId: 'fkm-k3',
+          name: 'Keselamatan dan Kesehatan Kerja (K3)',
+          facultyName: 'Fakultas Kesehatan Masyarakat',
+          degreeLevel: 'S1',
+          score: 82.3,
+          tier: 'TIER A',
+          primaryReason: 'Spesialisasi manajemen keselamatan kerja dan proteksi lingkungan.',
+        },
+      ],
+    },
+  },
+  {
+    name: '5. RIASEC 25/25/8/50/5/5',
+    data: {
+      nickname: 'Bintang Permata',
+      riasecCode: 'S / R / I',
+      topRiasec: [
+        { code: 'S', label: 'Sosial', score: 50 },
+        { code: 'R', label: 'Realistik', score: 25 },
+        { code: 'I', label: 'Investigatif', score: 25 },
+        { code: 'A', label: 'Artistik', score: 8 },
+        { code: 'E', label: 'Enterprising', score: 5 },
+        { code: 'C', label: 'Konvensional', score: 5 },
+      ],
+      topPrograms: OWNER_STRESS_DATA.topPrograms,
+    },
+  },
+  {
+    name: '6. RIASEC 100/88/75/33/31/27',
+    data: {
+      nickname: 'Bintang Nusantara',
+      riasecCode: 'R / I / A',
+      topRiasec: [
+        { code: 'R', label: 'Realistik', score: 100 },
+        { code: 'I', label: 'Investigatif', score: 88 },
+        { code: 'A', label: 'Artistik', score: 75 },
+        { code: 'S', label: 'Sosial', score: 33 },
+        { code: 'E', label: 'Enterprising', score: 31 },
+        { code: 'C', label: 'Konvensional', score: 27 },
+      ],
+      topPrograms: OWNER_STRESS_DATA.topPrograms,
+    },
+  },
+];
+
+async function runPixelTests(): Promise<void> {
+  let browser;
+  try {
+    browser = await chromium.launch({ channel: 'chrome', headless: true });
+  } catch {
+    browser = await chromium.launch({ channel: 'msedge', headless: true });
+  }
+
+  const page = await browser.newPage();
+
+  const harnessHtml = `
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  @font-face { font-family: 'Press Start 2P'; src: url(data:font/woff2;base64,${pressStartBase64}) format('woff2'); }
+  @font-face { font-family: 'Silkscreen'; font-weight: 400; src: url(data:font/woff2;base64,${silkscreen400Base64}) format('woff2'); }
+  @font-face { font-family: 'Silkscreen'; font-weight: 700; src: url(data:font/woff2;base64,${silkscreen700Base64}) format('woff2'); }
+  @font-face { font-family: 'Geist Sans'; src: url(data:font/woff2;base64,${geistSansBase64}) format('woff2'); }
+  @font-face { font-family: 'Geist Mono'; src: url(data:font/woff2;base64,${geistMonoBase64}) format('woff2'); }
+</style>
+</head>
+<body>
+<canvas id="canvasA"></canvas>
+<canvas id="canvasB"></canvas>
+<script>window.process = { env: { NEXT_PUBLIC_SITE_URL: 'https://roadshow-2027.vercel.app' } };</script>
+<script>${bundleCode}</script>
+</body>
+</html>`;
+
+  await page.route('**', (route) => {
+    const url = route.request().url();
+    if (url.includes('logos') || url.endsWith('.png')) {
+      let body = undipLogoBase64;
+      if (url.includes('roadshow')) body = roadshowLogoBase64;
+      else if (url.includes('seradip')) body = seradipLogoBase64;
+      else if (url.includes('saujana') || url.includes('gema')) body = saujanaLogoBase64;
+      route.fulfill({ status: 200, contentType: 'image/png', body: Buffer.from(body, 'base64') });
+      return;
+    }
+    route.continue();
+  });
+
+  await page.setContent(harnessHtml, { waitUntil: 'load' });
+  await page.evaluate(() => document.fonts.ready);
+
+  const formats: CardFormat[] = ['story', 'square', 'landscape'];
+  const themes: CardTheme[] = ['golden-hour', 'petal', 'meadow'];
+
+  console.log(`  Executing 54 Stress Runs (6 Datasets x 3 Formats x 3 Themes)...`);
+  console.log(`  Checks: (1) Differing pixels outside containers = 0 (2) max measured width <= maxWidth (3) clip engaged = 0`);
+
+  let pixelTestCount = 0;
+  for (const fmt of formats) {
+    for (const th of themes) {
+      for (const ds of STRESS_DATASETS) {
+        pixelTestCount++;
+        const res = await page.evaluate(
+          async ({ data, format, theme }) => {
+            const canvasA = document.getElementById('canvasA') as HTMLCanvasElement;
+            const canvasB = document.getElementById('canvasB') as HTMLCanvasElement;
+
+            (window as any).CardGen.startRecordingDrawCalls();
+            (window as any).CardGen.resetClipEngagedCount();
+
+            const resA = await (window as any).CardGen.renderResultCard(canvasA, data, format, theme);
+            const drawCalls = (window as any).CardGen.getRecordedDrawCalls();
+            const clipEngaged = (window as any).CardGen.getClipEngagedCount();
+
+            const invalidCalls: any[] = [];
+            for (const call of drawCalls) {
+              if (call.resultWidth > call.maxWidth + 0.5) {
+                invalidCalls.push({
+                  text: call.text,
+                  width: call.resultWidth,
+                  maxWidth: call.maxWidth,
+                });
+              }
+            }
+
+            const ctxB = canvasB.getContext('2d')!;
+            const origFill = ctxB.fillText;
+            const origStroke = ctxB.strokeText;
+            ctxB.fillText = () => {};
+            ctxB.strokeText = () => {};
+
+            try {
+              await (window as any).CardGen.renderResultCard(canvasB, data, format, theme);
+            } finally {
+              ctxB.fillText = origFill;
+              ctxB.strokeText = origStroke;
+            }
+
+            const width = canvasA.width;
+            const height = canvasA.height;
+            const ctxA = canvasA.getContext('2d')!;
+            const imgA = ctxA.getImageData(0, 0, width, height);
+            const imgB = ctxB.getImageData(0, 0, width, height);
+            const dataA = new Uint32Array(imgA.data.buffer);
+            const dataB = new Uint32Array(imgB.data.buffer);
+
+            const layout = resA.layout;
+            const allowedRects: Array<{ x: number; y: number; w: number; h: number }> = [];
+
+            for (const card of layout.programCards.cards) {
+              allowedRects.push({
+                x: card.rect.x + 4,
+                y: card.rect.y + 4,
+                w: card.rect.w - 8,
+                h: card.rect.h - 8,
+              });
+            }
+
+            if (layout.participant?.box) {
+              allowedRects.push({
+                x: layout.participant.box.x,
+                y: layout.participant.box.y,
+                w: layout.participant.box.w,
+                h: layout.participant.box.h,
+              });
+            }
+
+            if (layout.riasecBars?.box) {
+              allowedRects.push({
+                x: layout.riasecBars.box.x,
+                y: layout.riasecBars.box.y,
+                w: layout.riasecBars.box.w,
+                h: layout.riasecBars.box.h,
+              });
+            }
+
+            if (layout.facultyChips?.box) {
+              allowedRects.push({
+                x: layout.facultyChips.box.x,
+                y: layout.facultyChips.box.y,
+                w: layout.facultyChips.box.w,
+                h: layout.facultyChips.box.h,
+              });
+            }
+
+            if (layout.header?.box) {
+              const innerFrameLeft = layout.margin + layout.innerFrameInset;
+              const innerFrameRight = width - innerFrameLeft;
+              allowedRects.push({
+                x: innerFrameLeft,
+                y: layout.header.box.y,
+                w: innerFrameRight - innerFrameLeft,
+                h: layout.header.box.h + 4,
+              });
+            }
+
+            if (layout.footer?.box) {
+              allowedRects.push({
+                x: layout.footer.box.x,
+                y: layout.footer.box.y,
+                w: layout.footer.box.w,
+                h: layout.footer.box.h,
+              });
+            }
+
+            if (layout.disclaimer?.box) {
+              allowedRects.push({
+                x: layout.disclaimer.box.x,
+                y: layout.disclaimer.box.y,
+                w: layout.disclaimer.box.w,
+                h: layout.disclaimer.box.h,
+              });
+            }
+
+            const mask = new Uint8Array(width * height);
+            for (const r of allowedRects) {
+              const startX = Math.max(0, Math.floor(r.x));
+              const endX = Math.min(width, Math.ceil(r.x + r.w));
+              const startY = Math.max(0, Math.floor(r.y));
+              const endY = Math.min(height, Math.ceil(r.y + r.h));
+              for (let y = startY; y < endY; y++) {
+                const rowOffset = y * width;
+                for (let x = startX; x < endX; x++) {
+                  mask[rowOffset + x] = 1;
+                }
+              }
+            }
+
+            const leakedPixels: Array<{ x: number; y: number; valA: number; valB: number }> = [];
+            for (let i = 0; i < dataA.length; i++) {
+              if (mask[i] === 0 && dataA[i] !== dataB[i]) {
+                const x = i % width;
+                const y = Math.floor(i / width);
+                leakedPixels.push({ x, y, valA: dataA[i], valB: dataB[i] });
+                if (leakedPixels.length >= 5) break;
+              }
+            }
+
+            return {
+              clipEngaged,
+              invalidCallsCount: invalidCalls.length,
+              invalidCalls,
+              leakedPixelsCount: leakedPixels.length,
+              leakedPixels,
+            };
+          },
+          { data: ds.data, format: fmt, theme: th }
+        );
+
+        assert(
+          res.clipEngaged === 0,
+          `[${fmt} | ${th} | ${ds.name}] Clip engaged count must be 0 (got ${res.clipEngaged})`
+        );
+        assert(
+          res.invalidCallsCount === 0,
+          `[${fmt} | ${th} | ${ds.name}] Measured line width > maxWidth for calls: ${JSON.stringify(res.invalidCalls)}`
+        );
+        assert(
+          res.leakedPixelsCount === 0,
+          `[${fmt} | ${th} | ${ds.name}] Leaked pixels outside container interiors: ${JSON.stringify(res.leakedPixels)}`
+        );
+
+        process.stdout.write(`.`);
+      }
+    }
+  }
+
+  await browser.close();
+
+  console.log(`\n\n=============================================================================`);
+  console.log(`🎉 ALL ${pixelTestCount} PIXEL-DIFF & BOUNDARY RUNS PASSED!`);
+  console.log(`  ✓ 0 differing pixels outside container interiors across all runs`);
+  console.log(`  ✓ 100% of drawWrappedText calls have max measured line width <= maxWidth`);
+  console.log(`  ✓ Clip engaged count = 0 (cards stay within bounds without relying on clipping)`);
+  console.log(`=============================================================================\n`);
+}
+
+runPixelTests().catch((err) => {
+  console.error('\n❌ Pixel-based layout tests failed:', err);
+  process.exit(1);
+});

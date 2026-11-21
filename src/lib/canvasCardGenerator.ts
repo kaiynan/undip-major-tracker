@@ -227,8 +227,212 @@ export interface LayoutOptions {
 }
 
 // =============================================================================
-// Helper Functions: Text Measurement, Wrapping & Typography
+// Helper Functions: Text Measurement, Wrapping, Drawing & Typography
 // =============================================================================
+
+export interface DrawWrappedTextOptions {
+  x: number;
+  y: number;
+  maxWidth: number;
+  font: string;
+  lineHeight: number;
+  maxLines?: number;
+  color?: string;
+  letterSpacing?: string;
+  dryRun?: boolean;
+  textAlign?: CanvasTextAlign;
+  textBaseline?: CanvasTextBaseline;
+}
+
+export interface DrawWrappedTextResult {
+  lines: string[];
+  width: number; // max measured line width
+  height: number;
+}
+
+export interface RecordedDrawCall {
+  text: string;
+  x: number;
+  y: number;
+  maxWidth: number;
+  resultWidth: number;
+  lines: string[];
+  font: string;
+}
+
+let isRecordingCalls = false;
+let recordedDrawCalls: RecordedDrawCall[] = [];
+let clipEngagedCounter = 0;
+let testClipDisabled = false;
+
+export function startRecordingDrawCalls(): void {
+  isRecordingCalls = true;
+  recordedDrawCalls = [];
+}
+
+export function stopRecordingDrawCalls(): void {
+  isRecordingCalls = false;
+}
+
+export function getRecordedDrawCalls(): RecordedDrawCall[] {
+  return [...recordedDrawCalls];
+}
+
+export function clearRecordedDrawCalls(): void {
+  recordedDrawCalls = [];
+}
+
+export function getClipEngagedCount(): number {
+  return clipEngagedCounter;
+}
+
+export function resetClipEngagedCount(): void {
+  clipEngagedCounter = 0;
+}
+
+export function setTestClipDisabled(disabled: boolean): void {
+  testClipDisabled = disabled;
+}
+
+export function getTestClipDisabled(): boolean {
+  return testClipDisabled;
+}
+
+/**
+ * Universal text wrapping, measuring, and drawing function (Prompt O Section 2.1).
+ * (a) Sets ctx.font/letterSpacing once
+ * (b) Measures with exactly that state
+ * (c) Wraps by measured width at safety margin (maxWidth - 4px)
+ * (d) Draws with that same state (unless dryRun)
+ * (e) Returns {lines, width: maxMeasuredLineWidth, height}
+ */
+export function drawWrappedText(
+  ctx: CanvasRenderingContext2D | null | undefined,
+  text: string,
+  options: DrawWrappedTextOptions
+): DrawWrappedTextResult {
+  const {
+    x,
+    y,
+    maxWidth,
+    font,
+    lineHeight,
+    maxLines,
+    color,
+    letterSpacing,
+    dryRun = false,
+    textAlign = 'left',
+    textBaseline = 'top',
+  } = options;
+
+  if (!text || !text.trim()) {
+    return { lines: [], width: 0, height: 0 };
+  }
+
+  // (a) Set ctx.font and letterSpacing ONCE
+  if (ctx) {
+    ctx.font = font;
+    if (letterSpacing && 'letterSpacing' in ctx) {
+      (ctx as unknown as { letterSpacing: string }).letterSpacing = letterSpacing;
+    }
+  }
+
+  const measure = (str: string): number => {
+    if (ctx && typeof ctx.measureText === 'function') {
+      return ctx.measureText(str).width;
+    }
+    let ratio = 0.55;
+    if (font.includes('Press Start')) ratio = 1.0;
+    else if (font.includes('Silkscreen')) ratio = 0.65;
+    else if (font.includes('Mono')) ratio = 0.60;
+    const sizeMatch = font.match(/(\d+)px/);
+    const size = sizeMatch ? parseInt(sizeMatch[1], 10) : 24;
+    return str.length * size * ratio;
+  };
+
+  // (b) & (c) Wrap at maxWidth - 4 px to absorb sub-pixel/rounding
+  const targetWrapWidth = Math.max(0, maxWidth - 4);
+  const words = text.trim().split(/\s+/);
+  const allLines: string[] = [];
+  let currentLine = '';
+
+  for (const word of words) {
+    const testLine = currentLine ? `${currentLine} ${word}` : word;
+    if (measure(testLine) <= targetWrapWidth) {
+      currentLine = testLine;
+    } else {
+      if (currentLine) {
+        allLines.push(currentLine);
+      }
+      currentLine = word;
+    }
+  }
+  if (currentLine) {
+    allLines.push(currentLine);
+  }
+
+  const lines = maxLines !== undefined && maxLines > 0 ? allLines.slice(0, maxLines) : allLines;
+
+  // Measure max width of actual lines
+  let maxLineWidth = 0;
+  for (const line of lines) {
+    const w = measure(line);
+    if (w > maxLineWidth) maxLineWidth = w;
+  }
+
+  // Prompt O Item 3: if returned width > maxWidth, try re-wrapping with a smaller font rather than drawing
+  if (maxLineWidth > maxWidth && font.includes('px')) {
+    const sizeMatch = font.match(/(\d+)px/);
+    if (sizeMatch) {
+      const curSize = parseInt(sizeMatch[1], 10);
+      if (curSize > 8) {
+        const smallerFont = font.replace(`${curSize}px`, `${curSize - 1}px`);
+        return drawWrappedText(ctx, text, {
+          ...options,
+          font: smallerFont,
+          lineHeight: Math.max(8, lineHeight - 1),
+        });
+      }
+    }
+  }
+
+  // (d) Draw with that same state (unless dryRun)
+  if (!dryRun && ctx && typeof ctx.fillText === 'function') {
+    ctx.save();
+    ctx.font = font;
+    if (letterSpacing && 'letterSpacing' in ctx) {
+      (ctx as unknown as { letterSpacing: string }).letterSpacing = letterSpacing;
+    }
+    if (color) {
+      ctx.fillStyle = color;
+    }
+    ctx.textAlign = textAlign;
+    ctx.textBaseline = textBaseline;
+
+    lines.forEach((line, i) => {
+      ctx.fillText(line, x, y + i * lineHeight);
+    });
+    ctx.restore();
+  }
+
+  if (isRecordingCalls) {
+    recordedDrawCalls.push({
+      text,
+      x,
+      y,
+      maxWidth,
+      resultWidth: maxLineWidth,
+      lines,
+      font,
+    });
+  }
+
+  return {
+    lines,
+    width: maxLineWidth,
+    height: lines.length * lineHeight,
+  };
+}
 
 /**
  * Strips leading "@" and re-adds exactly one.
@@ -303,6 +507,7 @@ export function buildFriendlyCardShortReason(prog: CardProgramItem): string {
 
 /**
  * Measures text width using CanvasRenderingContext2D or high-precision character ratio estimates.
+ * Delegates strictly to drawWrappedText engine (Prompt O Item 1).
  */
 export function measureTextWidth(
   ctx: CanvasRenderingContext2D | null | undefined,
@@ -311,19 +516,21 @@ export function measureTextWidth(
   fontFamily: string = '"Geist Sans", sans-serif',
   fontWeight: string = 'normal'
 ): number {
-  if (ctx && typeof ctx.measureText === 'function') {
-    ctx.font = `${fontWeight} ${fontSize}px ${fontFamily}`;
-    return ctx.measureText(text).width;
-  }
-  let ratio = 0.55;
-  if (fontFamily.includes('Press Start')) ratio = 1.0;
-  else if (fontFamily.includes('Silkscreen')) ratio = 0.65;
-  else if (fontFamily.includes('Mono')) ratio = 0.60;
-  return text.length * fontSize * ratio;
+  const font = `${fontWeight === 'bold' ? 'bold ' : ''}${fontSize}px ${fontFamily}`;
+  const res = drawWrappedText(ctx, text, {
+    x: 0,
+    y: 0,
+    maxWidth: 999999,
+    font,
+    lineHeight: fontSize,
+    dryRun: true,
+  });
+  return res.width;
 }
 
 /**
  * Wraps text into lines strictly respecting maxWidth without word breaks.
+ * Delegates strictly to drawWrappedText engine (Prompt O Item 1).
  */
 export function wrapText(
   ctx: CanvasRenderingContext2D | null | undefined,
@@ -333,27 +540,16 @@ export function wrapText(
   fontFamily: string = '"Geist Sans", sans-serif',
   fontWeight: string = 'normal'
 ): string[] {
-  const words = text.trim().split(/\s+/);
-  if (words.length === 0 || !text.trim()) return [];
-  const lines: string[] = [];
-  let currentLine = '';
-
-  for (const word of words) {
-    const testLine = currentLine ? `${currentLine} ${word}` : word;
-    const testWidth = measureTextWidth(ctx, testLine, fontSize, fontFamily, fontWeight);
-    if (testWidth <= maxWidth) {
-      currentLine = testLine;
-    } else {
-      if (currentLine) {
-        lines.push(currentLine);
-      }
-      currentLine = word;
-    }
-  }
-  if (currentLine) {
-    lines.push(currentLine);
-  }
-  return lines;
+  const font = `${fontWeight === 'bold' ? 'bold ' : ''}${fontSize}px ${fontFamily}`;
+  const res = drawWrappedText(ctx, text, {
+    x: 0,
+    y: 0,
+    maxWidth,
+    font,
+    lineHeight: fontSize,
+    dryRun: true,
+  });
+  return res.lines;
 }
 
 /**
@@ -372,31 +568,62 @@ export function fitProgramTitle(
 
   // 1. Try "Press Start 2P" shrinking initialSize down to minSize
   for (let size = initialSize; size >= minSize; size -= 1) {
-    const lines = wrapText(ctx, title, maxWidth, size, '"Press Start 2P", monospace', 'bold');
-    if (lines.length <= 2) {
-      return { fontSize: size, fontFamily: '"Press Start 2P", monospace', lines };
+    const font = `bold ${size}px "Press Start 2P", monospace`;
+    const res = drawWrappedText(ctx, title, {
+      x: 0,
+      y: 0,
+      maxWidth,
+      font,
+      lineHeight: size + 6,
+      dryRun: true,
+    });
+    if (res.lines.length <= 2 && res.width <= maxWidth) {
+      return { fontSize: size, fontFamily: '"Press Start 2P", monospace', lines: res.lines };
     }
   }
 
   // 2. If it still doesn't fit in 2 lines at minSize, switch to "Silkscreen"
   for (let size = initialSize; size >= minSize; size -= 1) {
-    const lines = wrapText(ctx, title, maxWidth, size, '"Silkscreen", monospace', 'bold');
-    if (lines.length <= 2) {
-      return { fontSize: size, fontFamily: '"Silkscreen", monospace', lines };
+    const font = `bold ${size}px "Silkscreen", monospace`;
+    const res = drawWrappedText(ctx, title, {
+      x: 0,
+      y: 0,
+      maxWidth,
+      font,
+      lineHeight: size + 6,
+      dryRun: true,
+    });
+    if (res.lines.length <= 2 && res.width <= maxWidth) {
+      return { fontSize: size, fontFamily: '"Silkscreen", monospace', lines: res.lines };
     }
   }
 
   // 3. Fallback for extreme lengths: Silkscreen down to 18px
   for (let size = minSize - 1; size >= 18; size -= 1) {
-    const lines = wrapText(ctx, title, maxWidth, size, '"Silkscreen", monospace', 'bold');
-    if (lines.length <= 2) {
-      return { fontSize: size, fontFamily: '"Silkscreen", monospace', lines };
+    const font = `bold ${size}px "Silkscreen", monospace`;
+    const res = drawWrappedText(ctx, title, {
+      x: 0,
+      y: 0,
+      maxWidth,
+      font,
+      lineHeight: size + 6,
+      dryRun: true,
+    });
+    if (res.lines.length <= 2 && res.width <= maxWidth) {
+      return { fontSize: size, fontFamily: '"Silkscreen", monospace', lines: res.lines };
     }
   }
 
   // Final fallback (never truncate with ellipsis)
-  const lines = wrapText(ctx, title, maxWidth, 18, '"Silkscreen", monospace', 'bold').slice(0, 2);
-  return { fontSize: 18, fontFamily: '"Silkscreen", monospace', lines };
+  const res18 = drawWrappedText(ctx, title, {
+    x: 0,
+    y: 0,
+    maxWidth,
+    font: 'bold 18px "Silkscreen", monospace',
+    lineHeight: 24,
+    dryRun: true,
+  });
+  return { fontSize: 18, fontFamily: '"Silkscreen", monospace', lines: res18.lines.slice(0, 2) };
 }
 
 /**
@@ -416,64 +643,88 @@ export function fitReason(
   const longReason = buildFriendlyCardReason(prog);
   const shortVariant = buildFriendlyCardShortReason(prog);
 
+  const testFit = (text: string, size: number, maxL: number) => {
+    const font = `${size}px ${fontFamily}`;
+    const res = drawWrappedText(ctx, text, {
+      x: 0,
+      y: 0,
+      maxWidth,
+      font,
+      lineHeight: size + 4,
+      dryRun: true,
+    });
+    if (res.lines.length <= maxL && res.width <= maxWidth) {
+      return res.lines;
+    }
+    return null;
+  };
+
   if (preferSingleLine) {
     // 1. Check if full reason fits in 1 line
-    let lines = wrapText(ctx, longReason, maxWidth, fontSize, fontFamily);
-    if (lines.length === 1) {
+    let lines = testFit(longReason, fontSize, 1);
+    if (lines) {
       return { lines, fontSize };
     }
     // 2. Check if short reason fits in 1 line
-    lines = wrapText(ctx, shortVariant, maxWidth, fontSize, fontFamily);
-    if (lines.length === 1) {
+    lines = testFit(shortVariant, fontSize, 1);
+    if (lines) {
       return { lines, fontSize };
     }
     // 3. Try shrinking fontSize down to floorSize for 1 line
     for (let s = fontSize - 1; s >= floorSize; s--) {
-      lines = wrapText(ctx, shortVariant, maxWidth, s, fontFamily);
-      if (lines.length === 1) {
+      lines = testFit(shortVariant, s, 1);
+      if (lines) {
         return { lines, fontSize: s };
       }
     }
   }
 
   // Multi-line (up to 2 lines per Prompt N Section 3)
-  let lines = wrapText(ctx, longReason, maxWidth, fontSize, fontFamily);
-  if (lines.length <= 2 && !preferSingleLine) {
+  let lines = testFit(longReason, fontSize, 2);
+  if (lines && !preferSingleLine) {
     return { lines, fontSize };
   }
 
-  lines = wrapText(ctx, shortVariant, maxWidth, fontSize, fontFamily);
-  if (lines.length <= (preferSingleLine ? 1 : 2)) {
+  lines = testFit(shortVariant, fontSize, preferSingleLine ? 1 : 2);
+  if (lines) {
     return { lines, fontSize };
   }
 
   const firstClauseMatch = longReason.match(/^(Kenapa cocok:\s*[^,;]+)[,;]/i);
   if (firstClauseMatch) {
     const clauseText = `${firstClauseMatch[1].trim()}.`;
-    lines = wrapText(ctx, clauseText, maxWidth, fontSize, fontFamily);
-    if (lines.length <= (preferSingleLine ? 1 : 2)) {
+    lines = testFit(clauseText, fontSize, preferSingleLine ? 1 : 2);
+    if (lines) {
       return { lines, fontSize };
     }
   }
 
   for (let s = fontSize - 1; s >= floorSize; s--) {
-    lines = wrapText(ctx, shortVariant, maxWidth, s, fontFamily);
-    if (lines.length <= (preferSingleLine ? 1 : 2)) {
+    lines = testFit(shortVariant, s, preferSingleLine ? 1 : 2);
+    if (lines) {
       return { lines, fontSize: s };
     }
   }
 
   // If preferSingleLine could not fit in 1 line at floorSize, wrap to <= 2 lines at floorSize
-  lines = wrapText(ctx, shortVariant, maxWidth, floorSize, fontFamily);
-  if (lines.length <= 2) {
+  lines = testFit(shortVariant, floorSize, 2);
+  if (lines) {
     return { lines, fontSize: floorSize };
   }
 
-  return { lines: lines.slice(0, 2), fontSize: floorSize };
+  const finalRes = drawWrappedText(ctx, shortVariant, {
+    x: 0,
+    y: 0,
+    maxWidth,
+    font: `${floorSize}px ${fontFamily}`,
+    lineHeight: floorSize + 4,
+    dryRun: true,
+  });
+  return { lines: finalRes.lines.slice(0, 2), fontSize: floorSize };
 }
 
 /**
- * Deterministic description summarizer (Prompt N Section 3).
+ * Deterministic description summarizer (Prompt N Section 3 & Prompt O Section 2.1).
  * Slices official ringkasan at sentence and clause boundaries.
  * Guarantees output is a true subsequence/substring of source without AI hallucination or "...".
  */
@@ -503,24 +754,40 @@ export function summarizeDescription(
 
   if (!text || maxLines <= 0) return { summary: '', lines: [] };
 
+  const testCandidate = (cand: string): string[] | null => {
+    const font = `${fontSize}px ${fontFamily}`;
+    const res = drawWrappedText(ctx, cand, {
+      x: 0,
+      y: 0,
+      maxWidth,
+      font,
+      lineHeight: fontSize + 4,
+      dryRun: true,
+    });
+    if (res.lines.length <= maxLines && res.width <= maxWidth) {
+      return res.lines;
+    }
+    return null;
+  };
+
   const normalized = text.replace(/\s+/g, ' ').trim();
   const sentences = normalized.match(/[^.!?]+[.!?]+/g)?.map((s) => s.trim()) || [normalized];
   const s1 = sentences[0];
 
   // If firstSentenceOnly requested by ladder
   if (firstSentenceOnly) {
-    const lines1 = wrapText(ctx, s1, maxWidth, fontSize, fontFamily);
-    if (lines1.length <= maxLines) {
+    const lines1 = testCandidate(s1);
+    if (lines1) {
       return { summary: s1, lines: lines1 };
     }
   } else {
     // Check if s1 fits
-    const lines1 = wrapText(ctx, s1, maxWidth, fontSize, fontFamily);
-    if (lines1.length <= maxLines) {
+    const lines1 = testCandidate(s1);
+    if (lines1) {
       if (sentences.length > 1) {
         const candidate = `${s1} ${sentences[1]}`;
-        const lines2 = wrapText(ctx, candidate, maxWidth, fontSize, fontFamily);
-        if (lines2.length <= maxLines) {
+        const lines2 = testCandidate(candidate);
+        if (lines2) {
           return { summary: candidate, lines: lines2 };
         }
       }
@@ -537,8 +804,8 @@ export function summarizeDescription(
     .replace(/\s+/g, ' ')
     .trim();
 
-  const linesClean = wrapText(ctx, s1Clean, maxWidth, fontSize, fontFamily);
-  if (linesClean.length <= maxLines) {
+  const linesClean = testCandidate(s1Clean);
+  if (linesClean) {
     return { summary: s1Clean, lines: linesClean };
   }
 
@@ -551,8 +818,8 @@ export function summarizeDescription(
     for (const b of boundaries) {
       if (s1Clean.slice(i).startsWith(b)) {
         const candidate = `${s1Clean.slice(0, i).trim().replace(/[,;\s]+$/, '')}.`;
-        const candLines = wrapText(ctx, candidate, maxWidth, fontSize, fontFamily);
-        if (candLines.length <= maxLines) {
+        const candLines = testCandidate(candidate);
+        if (candLines) {
           bestCandidate = candidate;
           bestLines = candLines;
           break;
@@ -570,14 +837,15 @@ export function summarizeDescription(
   const words = s1Clean.split(/\s+/);
   for (let count = words.length - 1; count >= 1; count--) {
     const candidate = `${words.slice(0, count).join(' ').replace(/[,;\s]+$/, '')}.`;
-    const candLines = wrapText(ctx, candidate, maxWidth, fontSize, fontFamily);
-    if (candLines.length <= maxLines) {
+    const candLines = testCandidate(candidate);
+    if (candLines) {
       return { summary: candidate, lines: candLines };
     }
   }
 
   const fallback = `${words[0]}.`;
-  return { summary: fallback, lines: [fallback] };
+  const fallbackLines = testCandidate(fallback) || [fallback];
+  return { summary: fallback, lines: fallbackLines };
 }
 
 /**
@@ -618,12 +886,20 @@ export function formatProspectsLine(
   if (!prospectsArray || prospectsArray.length === 0) return undefined;
 
   const shortened = prospectsArray.slice(0, 2).map(shortenRole);
+  const font = `italic ${fontSize}px ${fontFamily}`;
 
   // Try 2 items
   if (shortened.length >= 2) {
     const candidate2 = `Prospek: ${shortened[0]} · ${shortened[1]}`;
-    const w2 = measureTextWidth(ctx, candidate2, fontSize, fontFamily);
-    if (w2 <= maxWidth) {
+    const res2 = drawWrappedText(ctx, candidate2, {
+      x: 0,
+      y: 0,
+      maxWidth,
+      font,
+      lineHeight: fontSize + 4,
+      dryRun: true,
+    });
+    if (res2.lines.length === 1 && res2.width <= maxWidth) {
       return candidate2;
     }
   }
@@ -631,8 +907,15 @@ export function formatProspectsLine(
   // Try 1 item
   if (shortened.length >= 1) {
     const candidate1 = `Prospek: ${shortened[0]}`;
-    const w1 = measureTextWidth(ctx, candidate1, fontSize, fontFamily);
-    if (w1 <= maxWidth) {
+    const res1 = drawWrappedText(ctx, candidate1, {
+      x: 0,
+      y: 0,
+      maxWidth,
+      font,
+      lineHeight: fontSize + 4,
+      dryRun: true,
+    });
+    if (res1.lines.length === 1 && res1.width <= maxWidth) {
       return candidate1;
     }
   }
@@ -751,7 +1034,7 @@ function layoutStoryCard(data: CardData, ctx: CanvasRenderingContext2D | null): 
 
   // Header Title, Event Name, Tagline
   const titleY = headerY + logoH + 12;
-  const headerH = titleY + 76 - headerY;
+  const headerH = logoH + 12 + 32 + 8 + 18 + 6 + 16 + 4; // logoH + gap + title (32) + gap + sub (18) + gap + tag (16) + pad
   const headerBox: Rect = {
     x: safe.x,
     y: headerY,
@@ -842,6 +1125,7 @@ function layoutStoryCard(data: CardData, ctx: CanvasRenderingContext2D | null): 
     contentW: safe.w,
     padCard: PAD_CARD,
     ctx,
+    cardX: safe.x,
   });
 
   const cardH = ladderResult.cardH;
@@ -1042,8 +1326,8 @@ function layoutSquareCard(data: CardData, ctx: CanvasRenderingContext2D | null):
     { x: rightLogosStartX + (instLogoW + instLogoGap) * 2, y: headerY, w: instLogoW, h: logoH },
   ];
 
-  const titleY = headerY + logoH + 6;
-  const headerH = titleY + 52 - headerY; // total header height
+  const titleY = headerY + logoH + 8;
+  const headerH = logoH + 8 + 24 + 6 + 16 + 4 + 14 + 4; // logoH + gap + title (24) + gap + sub (16) + gap + tag (14) + pad
   const headerBox: Rect = {
     x: safe.x,
     y: headerY,
@@ -1075,8 +1359,9 @@ function layoutSquareCard(data: CardData, ctx: CanvasRenderingContext2D | null):
     cardCount,
     totalGaps,
     contentW: safe.w,
-    padCard: 12,
+    padCard: 14,
     ctx,
+    cardX: safe.x,
   });
 
   const cardH = ladderResult.cardH;
@@ -1255,7 +1540,7 @@ function layoutLandscapeCard(data: CardData, ctx: CanvasRenderingContext2D | nul
   ];
 
   const titleY = startY + logoH + 10;
-  const headerH = titleY + 68 - startY;
+  const headerH = logoH + 10 + 30 + 8 + 18 + 6 + 16 + 4; // logoH + gap + title (30) + gap + sub (18) + gap + tag (16) + pad
   const headerBox: Rect = {
     x: safe.x,
     y: startY,
@@ -1430,6 +1715,7 @@ function layoutLandscapeCard(data: CardData, ctx: CanvasRenderingContext2D | nul
     contentW: rightColW,
     padCard: PAD_CARD,
     ctx,
+    cardX: rightColX,
   });
 
   const cardH = ladderResult.cardH;
@@ -1565,6 +1851,7 @@ interface LadderCardInput {
   contentW: number;
   padCard: number;
   ctx: CanvasRenderingContext2D | null;
+  cardX?: number;
 }
 
 interface MeasuredCardItem {
@@ -1592,6 +1879,7 @@ interface MeasuredCardItem {
   reasonFontSize: number;
   reasonLines: string[];
   measuredContentH: number;
+  midBottomRelY: number;
 }
 
 interface LadderResult {
@@ -1611,13 +1899,21 @@ function evaluateCardsLadder(params: LadderCardInput): LadderResult {
   const facultyFloor = 24;
   const bodyFloor = isLandscape ? 26 : 24;
 
+  const cardX = params.cardX ?? (format === 'landscape' ? 803 : 56);
+  const cardW = contentW;
+  const containerRight = cardX + cardW;
+
   const badgeSize = format === 'square' ? 56 : 64;
   const scoreColW = isLandscape ? 170 : format === 'square' ? 150 : 160;
-  const maxNameW = contentW - padCard - badgeSize - 20 - scoreColW - 16;
-  // Content max width: cap at ~70 chars in landscape (~960px) to prevent wide reading strain
-  const maxContentW = isLandscape
-    ? Math.min(960, contentW - padCard * 2 - 32)
-    : contentW - padCard * 2 - 32;
+  const badgeGap = format === 'square' ? 16 : 20;
+
+  // Prompt O Item 2: text.x includes the badge indent
+  const textLeftX = cardX + padCard + badgeSize + badgeGap;
+
+  // Prompt O Item 2: maxWidth for any text inside a container = container.right - PAD - text.x
+  // Available width must be cardRight - PAD_CARD - textX
+  const maxContentW = containerRight - padCard - textLeftX;
+  const maxNameW = containerRight - padCard - scoreColW - 16 - textLeftX;
 
   // Ladder steps:
   // 0: maxDescLines: 4 (landscape: 3), showProspects: true, firstSentenceOnly: false, descAllowed: true, shrinkFonts: false
@@ -1751,15 +2047,16 @@ function evaluateCardsLadder(params: LadderCardInput): LadderResult {
         }
       }
 
+      const midBottomRelY = nextRelY;
+
       // 5. Friendly Reason
       const preferSingleLineReason = format === 'square' || step >= 3;
       const reasonFit = fitReason(ctx, prog, maxContentW, curBodySize, '"Geist Sans", sans-serif', preferSingleLineReason);
-      const reasonRelY = nextRelY;
       const reasonH = reasonFit.lines.length * (reasonFit.fontSize + 4);
       const reasonFontSize = reasonFit.fontSize;
       const reasonLines = reasonFit.lines;
 
-      nextRelY += reasonH + padCard;
+      const measuredContentH = midBottomRelY + reasonH + padCard;
 
       measuredCards.push({
         item: prog,
@@ -1781,11 +2078,12 @@ function evaluateCardsLadder(params: LadderCardInput): LadderResult {
         prospectsH,
         prospectsFontSize,
         prospectsText,
-        reasonRelY,
+        reasonRelY: midBottomRelY,
         reasonH,
         reasonFontSize,
         reasonLines,
-        measuredContentH: nextRelY,
+        measuredContentH,
+        midBottomRelY,
       });
     }
 
@@ -1797,6 +2095,18 @@ function evaluateCardsLadder(params: LadderCardInput): LadderResult {
       const remaining = Math.max(0, availableH - totalRequiredH);
       const extraPerCard = Math.floor(remaining / cardCount);
       const finalCardH = maxCardContentH + extraPerCard;
+
+      // Prompt O Item 4: in each card anchor "Kenapa cocok" to the card's bottom padding,
+      // keep title/faculty at the top, and let description + prospek occupy the flexible middle;
+      // if equal-height cards leave > 40 px slack, distribute it as extra gap above the reason line.
+      measuredCards.forEach((c) => {
+        const anchoredReasonRelY = finalCardH - padCard - c.reasonH;
+        if (anchoredReasonRelY >= c.midBottomRelY) {
+          c.reasonRelY = anchoredReasonRelY;
+        } else {
+          c.reasonRelY = c.midBottomRelY;
+        }
+      });
 
       bestResult = {
         step,
@@ -1977,39 +2287,64 @@ function paintHeader(
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = theme.accentText;
-      ctx.font = 'bold 10px "Press Start 2P", monospace';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(label, rect.x + rect.w / 2, rect.y + rect.h / 2);
+      drawWrappedText(ctx, label, {
+        x: rect.x + rect.w / 2,
+        y: rect.y + rect.h / 2 - 5,
+        maxWidth: rect.w - 8,
+        font: 'bold 10px "Press Start 2P", monospace',
+        lineHeight: 12,
+        maxLines: 1,
+        textAlign: 'center',
+        color: theme.accentText,
+      });
     }
   });
 
   // App Theme Title (SEEK THE UNSEEN) below logo row
-  const titleY = logoItems[0].y + logoItems[0].h + (layout.format === 'square' ? 8 : 12);
-  const titleSize = layout.format === 'square' ? 24 : layout.format === 'landscape' ? 30 : 32;
-  ctx.fillStyle = theme.ribbonBg;
-  ctx.font = `bold ${titleSize}px "Press Start 2P", monospace`;
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'top';
+  const isLandscape = layout.format === 'landscape';
+  const isSquare = layout.format === 'square';
+  const titleY = logoItems[0].y + logoItems[0].h + (isSquare ? 8 : isLandscape ? 10 : 12);
+  const titleSize = isSquare ? 24 : isLandscape ? 30 : 32;
+  const maxHeaderW = isLandscape ? Math.round(0.40 * (safe.w - 40)) : safe.w;
+
   ctx.shadowColor = 'rgba(0,0,0,0.8)';
   ctx.shadowBlur = 4;
-  ctx.fillText(brandTitle.toUpperCase(), safe.x, titleY);
+  drawWrappedText(ctx, brandTitle.toUpperCase(), {
+    x: safe.x,
+    y: titleY,
+    maxWidth: maxHeaderW,
+    font: `bold ${titleSize}px "Press Start 2P", monospace`,
+    lineHeight: titleSize + 6,
+    maxLines: 1,
+    color: theme.ribbonBg,
+  });
   ctx.shadowBlur = 0;
 
   // Subtitle / Event Name
-  const subY = titleY + titleSize + (layout.format === 'square' ? 6 : 8);
-  const subSize = layout.format === 'square' ? 16 : 18;
-  ctx.fillStyle = theme.accentText;
-  ctx.font = `bold ${subSize}px "Geist Sans", sans-serif`;
-  ctx.fillText(subtitle, safe.x, subY);
+  const subY = titleY + titleSize + (isSquare ? 6 : 8);
+  const subSize = isSquare ? 16 : 18;
+  drawWrappedText(ctx, subtitle, {
+    x: safe.x,
+    y: subY,
+    maxWidth: maxHeaderW,
+    font: `bold ${subSize}px "Geist Sans", sans-serif`,
+    lineHeight: subSize + 4,
+    maxLines: 1,
+    color: theme.accentText,
+  });
 
   // Tagline
-  const tagY = subY + subSize + (layout.format === 'square' ? 4 : 6);
-  const tagSize = layout.format === 'square' ? 14 : 16;
-  ctx.fillStyle = theme.taglineColor;
-  ctx.font = `italic ${tagSize}px "Geist Sans", sans-serif`;
-  ctx.fillText(`"${tagline}"`, safe.x, tagY);
+  const tagY = subY + subSize + (isSquare ? 4 : 6);
+  const tagSize = isSquare ? 14 : 16;
+  drawWrappedText(ctx, `"${tagline}"`, {
+    x: safe.x,
+    y: tagY,
+    maxWidth: maxHeaderW,
+    font: `italic ${tagSize}px "Geist Sans", sans-serif`,
+    lineHeight: tagSize + 4,
+    maxLines: 1,
+    color: theme.taglineColor,
+  });
 
   ctx.restore();
 }
@@ -2039,12 +2374,16 @@ function paintParticipant(
   const subSize = isLandscape ? 18 : isSquare ? 16 : 18;
   const padY = isSquare ? 10 : 14;
 
-  ctx.fillStyle = theme.ribbonText;
-  ctx.font = `bold ${titleSize}px "Press Start 2P", monospace`;
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'top';
   const line1Y = box.y + padY;
-  ctx.fillText(title, box.x + 20, line1Y);
+  drawWrappedText(ctx, title, {
+    x: box.x + 20,
+    y: line1Y,
+    maxWidth: box.w - 40,
+    font: `bold ${titleSize}px "Press Start 2P", monospace`,
+    lineHeight: titleSize + 6,
+    maxLines: 1,
+    color: theme.ribbonText,
+  });
 
   // Participant nickname or subtitle (Line 2) — strictly below Line 1!
   const subText = nickname
@@ -2053,10 +2392,16 @@ function paintParticipant(
     ? `Profil: ${interestTitle}`
     : 'Hasil Rekomendasi Resmi Roadshow 2027';
 
-  ctx.font = `bold ${subSize}px "Geist Sans", sans-serif`;
-  ctx.textBaseline = 'top';
   const line2Y = line1Y + titleSize + (isSquare ? 8 : 10);
-  ctx.fillText(subText, box.x + 20, line2Y);
+  drawWrappedText(ctx, subText, {
+    x: box.x + 20,
+    y: line2Y,
+    maxWidth: box.w - 40,
+    font: `bold ${subSize}px "Geist Sans", sans-serif`,
+    lineHeight: subSize + 4,
+    maxLines: 1,
+    color: '#E2E8F0',
+  });
 
   ctx.restore();
 }
@@ -2071,25 +2416,27 @@ function paintRiasecBars(
   ctx.save();
 
   // Section title
-  ctx.fillStyle = theme.accentText;
-  ctx.font = 'bold 14px "Press Start 2P", monospace';
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'top';
-  ctx.fillText('SEBARAN MINATMU (RIASEC)', box.x + 16, box.y + 6);
+  drawWrappedText(ctx, 'SEBARAN MINATMU (RIASEC)', {
+    x: box.x + 16,
+    y: box.y + 6,
+    maxWidth: box.w - 32,
+    font: 'bold 14px "Press Start 2P", monospace',
+    lineHeight: 18,
+    maxLines: 1,
+    color: theme.accentText,
+  });
 
   bars.forEach((item) => {
     // Label: e.g. R • Realistik (Font >= 22px)
-    ctx.fillStyle = item.isTop ? PALETTE.rank1Gold : '#CBD5E1';
-    ctx.font = item.isTop
-      ? 'bold 22px "Geist Sans", sans-serif'
-      : '22px "Geist Sans", sans-serif';
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(
-      `${item.code} • ${item.label}`,
-      item.rect.x,
-      item.rect.y + item.rect.h / 2
-    );
+    drawWrappedText(ctx, `${item.code} • ${item.label}`, {
+      x: item.rect.x,
+      y: item.rect.y + (item.rect.h - 22) / 2,
+      maxWidth: 200,
+      font: item.isTop ? 'bold 22px "Geist Sans", sans-serif' : '22px "Geist Sans", sans-serif',
+      lineHeight: 22,
+      maxLines: 1,
+      color: item.isTop ? PALETTE.rank1Gold : '#CBD5E1',
+    });
 
     // Track background
     const trackX = item.barRect.x;
@@ -2103,10 +2450,16 @@ function paintRiasecBars(
     ctx.fillRect(trackX, item.barRect.y, fillW, item.barRect.h);
 
     // Value percentage (Font >= 22px)
-    ctx.fillStyle = item.isTop ? '#FEF08A' : '#CBD5E1';
-    ctx.font = 'bold 22px "Geist Mono", monospace';
-    ctx.textAlign = 'right';
-    ctx.fillText(`${Math.round(item.score)}%`, item.rect.x + item.rect.w, item.rect.y + item.rect.h / 2);
+    drawWrappedText(ctx, `${Math.round(item.score)}%`, {
+      x: item.rect.x + item.rect.w,
+      y: item.rect.y + (item.rect.h - 22) / 2,
+      maxWidth: 60,
+      font: 'bold 22px "Geist Mono", monospace',
+      lineHeight: 22,
+      maxLines: 1,
+      textAlign: 'right',
+      color: item.isTop ? '#FEF08A' : '#CBD5E1',
+    });
   });
 
   ctx.restore();
@@ -2121,11 +2474,15 @@ function paintFacultyChips(
 
   ctx.save();
 
-  ctx.fillStyle = theme.accentText;
-  ctx.font = 'bold 14px "Press Start 2P", monospace';
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'top';
-  ctx.fillText('FAKULTAS PALING DOMINAN', box.x + 16, box.y + 4);
+  drawWrappedText(ctx, 'FAKULTAS PALING DOMINAN', {
+    x: box.x + 16,
+    y: box.y + 4,
+    maxWidth: box.w - 32,
+    font: 'bold 14px "Press Start 2P", monospace',
+    lineHeight: 18,
+    maxLines: 1,
+    color: theme.accentText,
+  });
 
   chips.forEach((chip) => {
     ctx.fillStyle = 'rgba(245, 158, 11, 0.12)';
@@ -2135,16 +2492,26 @@ function paintFacultyChips(
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = 'bold 20px "Geist Sans", sans-serif';
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(chip.name, chip.rect.x + 14, chip.rect.y + chip.rect.h / 2);
+    drawWrappedText(ctx, chip.name, {
+      x: chip.rect.x + 14,
+      y: chip.rect.y + (chip.rect.h - 20) / 2,
+      maxWidth: chip.rect.w - 90,
+      font: 'bold 20px "Geist Sans", sans-serif',
+      lineHeight: 22,
+      maxLines: 1,
+      color: '#FFFFFF',
+    });
 
-    ctx.fillStyle = PALETTE.rank1Gold;
-    ctx.font = 'bold 20px "Geist Mono", monospace';
-    ctx.textAlign = 'right';
-    ctx.fillText(chip.score, chip.rect.x + chip.rect.w - 14, chip.rect.y + chip.rect.h / 2);
+    drawWrappedText(ctx, chip.score, {
+      x: chip.rect.x + chip.rect.w - 14,
+      y: chip.rect.y + (chip.rect.h - 20) / 2,
+      maxWidth: 80,
+      font: 'bold 20px "Geist Mono", monospace',
+      lineHeight: 22,
+      maxLines: 1,
+      textAlign: 'right',
+      color: PALETTE.rank1Gold,
+    });
   });
 
   ctx.restore();
@@ -2197,20 +2564,6 @@ function paintProgramCards(
     ctx.textBaseline = 'middle';
     ctx.fillText(badgeText, badgeRect.x + badgeRect.w / 2, badgeRect.y + badgeRect.h / 2);
 
-    // 3. Program Name (Upper case, font floor >= 22px, maxLines = 2, never ending in "...")
-    ctx.fillStyle = rank === 1 ? '#FEF08A' : '#FFFFFF';
-    ctx.font = `bold ${card.nameFontSize}px ${card.nameFontFamily}`;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
-    card.nameLines.forEach((line, i) => {
-      ctx.fillText(line, card.nameRect.x, card.nameRect.y + i * (card.nameFontSize + 6));
-    });
-
-    // 4. Faculty Name (Font floor >= 24px)
-    ctx.fillStyle = theme.accentText;
-    ctx.font = `bold ${card.facultyFontSize}px "Geist Sans", sans-serif`;
-    ctx.fillText(card.facultyName, card.facultyRect.x, card.facultyRect.y);
-
     // 5. Score with Indonesian Comma 2 decimals (e.g. 86,44%)
     ctx.fillStyle = rank === 1 ? PALETTE.rank1Gold : '#FFFFFF';
     ctx.font = 'bold 32px "Geist Mono", monospace';
@@ -2232,36 +2585,113 @@ function paintProgramCards(
     ctx.textBaseline = 'middle';
     ctx.fillText(card.tierText, card.tierRect.x + card.tierRect.w / 2, card.tierRect.y + card.tierRect.h / 2);
 
-    // 7. Official Description (if available and official)
-    if (card.descRect && card.descLines && card.descLines.length > 0) {
-      ctx.fillStyle = '#CBD5E1';
-      ctx.font = `${card.descFontSize}px "Geist Sans", sans-serif`;
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'top';
-      card.descLines.forEach((line, i) => {
-        ctx.fillText(line, card.descRect!.x, card.descRect!.y + i * (card.descFontSize! + 4));
-      });
+    // Prompt O Item 5: Last-resort guard: wrap every card's text drawing in
+    // ctx.save(); ctx.beginPath(); ctx.rect(card inner); ctx.clip(); ... ctx.restore();
+    ctx.save();
+    const innerCardX = rect.x + 2;
+    const innerCardY = rect.y + 2;
+    const innerCardW = rect.w - 4;
+    const innerCardH = rect.h - 4;
+
+    if (!testClipDisabled) {
+      ctx.beginPath();
+      ctx.rect(innerCardX, innerCardY, innerCardW, innerCardH);
+      ctx.clip();
     }
 
-    // 8. Official Career Prospects (if available and official)
-    if (card.prospectsRect && card.prospectsText) {
-      ctx.fillStyle = theme.taglineColor;
-      ctx.font = `italic ${card.prospectsFontSize}px "Geist Sans", sans-serif`;
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'top';
-      ctx.fillText(card.prospectsText, card.prospectsRect.x, card.prospectsRect.y);
-    }
-
-    // 9. Friendly Reason (All 3 cards, font floor >= 20px/24px, never cut mid-word)
-    ctx.fillStyle = '#E2E8F0';
-    ctx.font = `${card.reasonFontSize}px "Geist Sans", sans-serif`;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
-    card.reasonLines.forEach((line, i) => {
-      ctx.fillText(line, card.reasonRect.x, card.reasonRect.y + i * (card.reasonFontSize + 4));
+    // 3. Program Name via drawWrappedText
+    const nameLineH = card.nameFontSize + (layout.format === 'square' ? 4 : 6);
+    const nameRes = drawWrappedText(ctx, card.nameLines.join(' '), {
+      x: card.nameRect.x,
+      y: card.nameRect.y,
+      maxWidth: card.nameRect.w,
+      font: `bold ${card.nameFontSize}px ${card.nameFontFamily}`,
+      lineHeight: nameLineH,
+      maxLines: 2,
+      color: rank === 1 ? '#FEF08A' : '#FFFFFF',
     });
+    if (
+      card.nameRect.x + nameRes.width > rect.x + rect.w - 2 ||
+      card.nameRect.y + nameRes.height > rect.y + rect.h - 2
+    ) {
+      clipEngagedCounter++;
+    }
 
-    ctx.restore();
+    // 4. Faculty Name via drawWrappedText
+    const facRes = drawWrappedText(ctx, card.facultyName, {
+      x: card.facultyRect.x,
+      y: card.facultyRect.y,
+      maxWidth: card.facultyRect.w,
+      font: `bold ${card.facultyFontSize}px "Geist Sans", sans-serif`,
+      lineHeight: card.facultyFontSize + 4,
+      maxLines: 1,
+      color: theme.accentText,
+    });
+    if (
+      card.facultyRect.x + facRes.width > rect.x + rect.w - 2 ||
+      card.facultyRect.y + facRes.height > rect.y + rect.h - 2
+    ) {
+      clipEngagedCounter++;
+    }
+
+    // 7. Official Description via drawWrappedText
+    if (card.descRect && card.descLines && card.descLines.length > 0) {
+      const descRes = drawWrappedText(ctx, card.descLines.join(' '), {
+        x: card.descRect.x,
+        y: card.descRect.y,
+        maxWidth: card.descRect.w,
+        font: `${card.descFontSize}px "Geist Sans", sans-serif`,
+        lineHeight: card.descFontSize! + 4,
+        maxLines: card.descLines.length,
+        color: '#CBD5E1',
+      });
+      if (
+        card.descRect.x + descRes.width > rect.x + rect.w - 2 ||
+        card.descRect.y + descRes.height > rect.y + rect.h - 2
+      ) {
+        clipEngagedCounter++;
+      }
+    }
+
+    // 8. Official Career Prospects via drawWrappedText
+    if (card.prospectsRect && card.prospectsText) {
+      const prosRes = drawWrappedText(ctx, card.prospectsText, {
+        x: card.prospectsRect.x,
+        y: card.prospectsRect.y,
+        maxWidth: card.prospectsRect.w,
+        font: `italic ${card.prospectsFontSize}px "Geist Sans", sans-serif`,
+        lineHeight: card.prospectsFontSize! + 4,
+        maxLines: 1,
+        color: theme.taglineColor,
+      });
+      if (
+        card.prospectsRect.x + prosRes.width > rect.x + rect.w - 2 ||
+        card.prospectsRect.y + prosRes.height > rect.y + rect.h - 2
+      ) {
+        clipEngagedCounter++;
+      }
+    }
+
+    // 9. Friendly Reason via drawWrappedText
+    const reasonRes = drawWrappedText(ctx, card.reasonLines.join(' '), {
+      x: card.reasonRect.x,
+      y: card.reasonRect.y,
+      maxWidth: card.reasonRect.w,
+      font: `${card.reasonFontSize}px "Geist Sans", sans-serif`,
+      lineHeight: card.reasonFontSize + 4,
+      maxLines: card.reasonLines.length,
+      color: '#E2E8F0',
+    });
+    if (
+      card.reasonRect.x + reasonRes.width > rect.x + rect.w - 2 ||
+      card.reasonRect.y + reasonRes.height > rect.y + rect.h - 2
+    ) {
+      clipEngagedCounter++;
+    }
+
+    ctx.restore(); // restore clip guard
+
+    ctx.restore(); // restore card state
   });
 }
 
@@ -2291,45 +2721,61 @@ function paintFooter(
     );
   }
 
-  // CTA Text (Wrapped in landscape / measure text to never collide with gutter or right column)
   const isLandscape = layout.format === 'landscape';
   const ctaFont = isLandscape ? 15 : layout.format === 'square' ? 16 : 20;
-  ctx.fillStyle = theme.accentText;
-  ctx.font = `bold ${ctaFont}px "Press Start 2P", monospace`;
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'top';
 
-  if (isLandscape) {
-    // Wrap CTA to 2 lines to strictly prevent gutter overflow
-    const ctaLines = ['PINDAI UNTUK', 'MULAI EKSPLORASI'];
-    ctaLines.forEach((line, i) => {
-      ctx.fillText(line, infoRect.x, infoRect.y + 4 + i * (ctaFont + 6));
-    });
-  } else {
-    ctx.fillText(ctaText, infoRect.x, infoRect.y + 4);
-  }
+  let curY = infoRect.y + 4;
 
-  const ctaH = isLandscape ? ctaFont * 2 + 12 : ctaFont + 8;
+  // CTA Text via drawWrappedText
+  const ctaRes = drawWrappedText(ctx, ctaText, {
+    x: infoRect.x,
+    y: curY,
+    maxWidth: infoRect.w,
+    font: `bold ${ctaFont}px "Press Start 2P", monospace`,
+    lineHeight: ctaFont + 6,
+    maxLines: isLandscape ? 2 : 1,
+    color: theme.accentText,
+  });
+  curY += ctaRes.height + 6;
 
-  // URL
-  const urlY = infoRect.y + 4 + ctaH + 6;
-  ctx.fillStyle = PALETTE.rank1Gold;
-  ctx.font = 'bold 22px "Geist Mono", monospace';
-  ctx.fillText(urlText, infoRect.x, urlY);
+  // URL via drawWrappedText
+  const urlRes = drawWrappedText(ctx, urlText, {
+    x: infoRect.x,
+    y: curY,
+    maxWidth: infoRect.w,
+    font: 'bold 22px "Geist Mono", monospace',
+    lineHeight: 26,
+    maxLines: 1,
+    color: PALETTE.rank1Gold,
+  });
+  curY += urlRes.height + 6;
 
-  // Instagram Handle
-  const igY = urlY + 28;
-  ctx.fillStyle = '#CBD5E1';
-  ctx.font = 'bold 20px "Geist Sans", sans-serif';
-  ctx.fillText(`Instagram: ${handleText}`, infoRect.x, igY);
+  // Instagram Handle via drawWrappedText
+  const igRes = drawWrappedText(ctx, `Instagram: ${handleText}`, {
+    x: infoRect.x,
+    y: curY,
+    maxWidth: infoRect.w,
+    font: 'bold 20px "Geist Sans", sans-serif',
+    lineHeight: 24,
+    maxLines: 1,
+    color: '#CBD5E1',
+  });
+  curY += igRes.height + 6;
 
-  // Contact Persons under Instagram (Kak Cindy, Kak Dian)
+  // Contact Persons under Instagram via drawWrappedText
   if (contactLines && contactLines.length > 0) {
     const contactFont = isLandscape ? 22 : 20;
-    ctx.fillStyle = theme.accentText;
-    ctx.font = `bold ${contactFont}px "Geist Sans", sans-serif`;
-    contactLines.forEach((line, idx) => {
-      ctx.fillText(line, infoRect.x, igY + 28 + idx * 26);
+    contactLines.forEach((line) => {
+      const cRes = drawWrappedText(ctx, line, {
+        x: infoRect.x,
+        y: curY,
+        maxWidth: infoRect.w,
+        font: `bold ${contactFont}px "Geist Sans", sans-serif`,
+        lineHeight: contactFont + 4,
+        maxLines: 1,
+        color: theme.accentText,
+      });
+      curY += cRes.height + 4;
     });
   }
 
@@ -2369,11 +2815,16 @@ function paintDisclaimer(
   const { box, text, fontSize } = disclaimer;
 
   ctx.save();
-  ctx.fillStyle = theme.taglineColor;
-  ctx.font = `${fontSize}px "Geist Sans", sans-serif`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(text, box.x + box.w / 2, box.y + box.h / 2);
+  drawWrappedText(ctx, text, {
+    x: box.x + box.w / 2,
+    y: box.y + (box.h - fontSize) / 2,
+    maxWidth: box.w,
+    font: `italic ${fontSize}px "Geist Sans", sans-serif`,
+    lineHeight: fontSize + 4,
+    maxLines: 1,
+    textAlign: 'center',
+    color: theme.taglineColor,
+  });
   ctx.restore();
 }
 
@@ -2435,36 +2886,20 @@ export async function ensureFontsLoaded(): Promise<void> {
 
   try {
     await document.fonts.ready;
-    const fontSpecs = [
-      '14px "Press Start 2P"',
-      '15px "Press Start 2P"',
-      '16px "Press Start 2P"',
-      '18px "Press Start 2P"',
-      '20px "Press Start 2P"',
-      '22px "Press Start 2P"',
-      '24px "Press Start 2P"',
-      '26px "Press Start 2P"',
-      '28px "Press Start 2P"',
-      '30px "Press Start 2P"',
-      '32px "Press Start 2P"',
-      '34px "Press Start 2P"',
-      '18px "Silkscreen"',
-      '20px "Silkscreen"',
-      '22px "Silkscreen"',
-      '24px "Silkscreen"',
-      '26px "Silkscreen"',
-      'bold 24px "Geist Sans"',
-      'bold 22px "Geist Sans"',
-      'bold 20px "Geist Sans"',
-      'bold 18px "Geist Sans"',
-      '24px "Geist Sans"',
-      '22px "Geist Sans"',
-      '20px "Geist Sans"',
-      'bold 32px "Geist Mono"',
-      'bold 24px "Geist Mono"',
-      'bold 22px "Geist Mono"',
-      'bold 20px "Geist Mono"',
-    ];
+    const sizes = [10, 12, 14, 15, 16, 18, 20, 22, 24, 26, 28, 30, 32, 34];
+    const fontSpecs: string[] = [];
+    for (const s of sizes) {
+      fontSpecs.push(`${s}px "Press Start 2P"`);
+      fontSpecs.push(`bold ${s}px "Press Start 2P"`);
+      fontSpecs.push(`${s}px "Silkscreen"`);
+      fontSpecs.push(`bold ${s}px "Silkscreen"`);
+      fontSpecs.push(`${s}px "Geist Sans"`);
+      fontSpecs.push(`bold ${s}px "Geist Sans"`);
+      fontSpecs.push(`italic ${s}px "Geist Sans"`);
+      fontSpecs.push(`bold italic ${s}px "Geist Sans"`);
+      fontSpecs.push(`${s}px "Geist Mono"`);
+      fontSpecs.push(`bold ${s}px "Geist Mono"`);
+    }
 
     await Promise.allSettled(
       fontSpecs.map((spec) =>
