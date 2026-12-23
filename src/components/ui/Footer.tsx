@@ -6,15 +6,56 @@ import Image from 'next/image';
 import { usePathname } from 'next/navigation';
 import { ExternalLink } from 'lucide-react';
 import { APP_NAME, EVENT_NAME, TAGLINE, THEME } from '@/config/brand';
+import { SPONSORS, Sponsor } from '@/config/sponsors';
 import { ConsultCta } from '@/components/contact/ConsultCta';
 
-export function Footer() {
+export function Footer({ sponsors = SPONSORS }: { sponsors?: Sponsor[] } = {}) {
   const pathname = usePathname();
 
   // Hide footer on full-screen interactive routes like /results
   if (pathname === '/results') {
     return null;
   }
+  const officialLogosGroup = (
+    <>
+      <span className="font-pixel text-[8px] text-amber-200/60 uppercase tracking-widest block mb-2">
+        Penyelenggara & Institusi Resmi
+      </span>
+      <div className="flex items-center gap-4 flex-wrap">
+        <div className="flex items-center gap-1.5 bg-[#0A1428] border border-[#1E3A8A] px-2 py-1 shadow-[1px_1px_0_0_#000]">
+          <Image
+            src="/logos/undip.png"
+            alt="Universitas Diponegoro"
+            width={20}
+            height={20}
+            className="w-5 h-5 object-contain"
+          />
+          <span className="font-mono text-[10px] text-slate-300">UNDIP</span>
+        </div>
+        <div className="flex items-center gap-1.5 bg-[#0A1428] border border-[#1E3A8A] px-2 py-1 shadow-[1px_1px_0_0_#000]">
+          <Image
+            src="/logos/seradip.png"
+            alt="Sedulur Serang Diponegoro"
+            width={20}
+            height={20}
+            className="w-5 h-5 object-contain"
+          />
+          <span className="font-mono text-[10px] text-slate-300">SERADIP</span>
+        </div>
+        <div className="flex items-center gap-1.5 bg-[#0A1428] border border-[#1E3A8A] px-2 py-1 shadow-[1px_1px_0_0_#000]">
+          <Image
+            src="/logos/gema-saujana.png"
+            alt="Gema Saujana"
+            width={20}
+            height={20}
+            className="w-5 h-5 object-contain"
+          />
+          <span className="font-mono text-[10px] text-slate-300">Gema Saujana</span>
+        </div>
+      </div>
+    </>
+  );
+
   return (
     <footer className="bg-[#050A16] text-slate-300 text-sm mt-auto border-t-4 border-[#1E3A8A] pixelated select-none">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
@@ -48,43 +89,30 @@ export function Footer() {
             </p>
 
             {/* Official Institutional & Partner Logos */}
-            <div className="pt-2">
-              <span className="font-pixel text-[8px] text-amber-200/60 uppercase tracking-widest block mb-2">
-                Penyelenggara & Institusi Resmi
-              </span>
-              <div className="flex items-center gap-4 flex-wrap">
-                <div className="flex items-center gap-1.5 bg-[#0A1428] border border-[#1E3A8A] px-2 py-1 shadow-[1px_1px_0_0_#000]">
-                  <Image
-                    src="/logos/undip.png"
-                    alt="Universitas Diponegoro"
-                    width={20}
-                    height={20}
-                    className="w-5 h-5 object-contain"
-                  />
-                  <span className="font-mono text-[10px] text-slate-300">UNDIP</span>
-                </div>
-                <div className="flex items-center gap-1.5 bg-[#0A1428] border border-[#1E3A8A] px-2 py-1 shadow-[1px_1px_0_0_#000]">
-                  <Image
-                    src="/logos/seradip.png"
-                    alt="Sedulur Serang Diponegoro"
-                    width={20}
-                    height={20}
-                    className="w-5 h-5 object-contain"
-                  />
-                  <span className="font-mono text-[10px] text-slate-300">SERADIP</span>
-                </div>
-                <div className="flex items-center gap-1.5 bg-[#0A1428] border border-[#1E3A8A] px-2 py-1 shadow-[1px_1px_0_0_#000]">
-                  <Image
-                    src="/logos/gema-saujana.png"
-                    alt="Gema Saujana"
-                    width={20}
-                    height={20}
-                    className="w-5 h-5 object-contain"
-                  />
-                  <span className="font-mono text-[10px] text-slate-300">Gema Saujana</span>
+            {sponsors.length > 0 ? (
+              <div className="pt-2 flex flex-wrap items-start gap-6">
+                <div>{officialLogosGroup}</div>
+                <div data-testid="footer-sponsor-group">
+                  <span className="font-pixel text-[8px] text-amber-200/60 uppercase tracking-widest block mb-2">
+                    SPONSOR
+                  </span>
+                  <div className="flex items-center gap-4 flex-wrap py-1">
+                    {sponsors.map((sponsor) => (
+                      <Image
+                        key={sponsor.id}
+                        src={sponsor.src}
+                        alt={sponsor.alt}
+                        width={sponsor.width}
+                        height={sponsor.height}
+                        className="h-5 w-auto object-contain"
+                      />
+                    ))}
+                  </div>
                 </div>
               </div>
-            </div>
+            ) : (
+              <div className="pt-2">{officialLogosGroup}</div>
+            )}
           </div>
 
           {/* Quick Links */}

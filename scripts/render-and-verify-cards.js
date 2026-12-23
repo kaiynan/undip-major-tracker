@@ -58,6 +58,8 @@ const roadshowLogoBase64 = fs.readFileSync(path.join(LOGOS_DIR, 'roadshow.png'))
 const seradipLogoBase64 = fs.readFileSync(path.join(LOGOS_DIR, 'seradip.png')).toString('base64');
 const undipLogoBase64 = fs.readFileSync(path.join(LOGOS_DIR, 'undip.png')).toString('base64');
 const saujanaLogoBase64 = fs.readFileSync(path.join(LOGOS_DIR, 'gema-saujana.png')).toString('base64');
+const sponsorLogoPath = path.join(LOGOS_DIR, 'sponsors', 'student-center.png');
+const sponsorLogoBase64 = fs.existsSync(sponsorLogoPath) ? fs.readFileSync(sponsorLogoPath).toString('base64') : '';
 
 const jsqrPath = require.resolve('jsqr');
 const jsqrCode = fs.readFileSync(jsqrPath, 'utf8');
@@ -541,11 +543,20 @@ async function main() {
 </html>
   `;
 
-  // Intercept logo image requests and serve base64 data to guarantee 100% offline image loading
+  // Intercept harness and logo image requests for 100% offline image loading via getDecodedImage
+  await page.route('http://localhost/harness', (route) => {
+    route.fulfill({
+      status: 200,
+      contentType: 'text/html; charset=utf-8',
+      body: harnessHtml,
+    });
+  });
+
   await page.route('**/logos/**', (route) => {
     const url = route.request().url();
     let body = undipLogoBase64;
-    if (url.includes('roadshow')) body = roadshowLogoBase64;
+    if (url.includes('/sponsors/') && sponsorLogoBase64) body = sponsorLogoBase64;
+    else if (url.includes('roadshow')) body = roadshowLogoBase64;
     else if (url.includes('seradip')) body = seradipLogoBase64;
     else if (url.includes('saujana') || url.includes('gema')) body = saujanaLogoBase64;
     else if (url.includes('undip')) body = undipLogoBase64;
@@ -557,7 +568,7 @@ async function main() {
     });
   });
 
-  await page.setContent(harnessHtml, { waitUntil: 'load' });
+  await page.goto('http://localhost/harness', { waitUntil: 'load' });
   await page.evaluate(() => document.fonts.ready);
 
   console.log(`\n[STEP 4] Rendering and verifying ${RENDER_TASKS.length} cards into docs/round16/...`);
@@ -588,10 +599,18 @@ async function main() {
           qrDecoded: qrCode ? qrCode.data : null,
           metrics: res.layout.metrics,
           ladderStep: res.layout.programCards.ladderStep,
+          sponsorsLoaded: res.sponsorsLoaded || {},
         };
       },
       { format: task.format, theme: task.theme, data: task.data }
     );
+
+    // Assert every configured sponsor image decoded properly before drawing
+    for (const [spId, loaded] of Object.entries(renderInfo.sponsorsLoaded || {})) {
+      if (!loaded) {
+        throw new Error(`Sponsor image "${spId}" failed to load before drawing for ${task.id}`);
+      }
+    }
 
     // 2. Decode PNG buffer and calculate file size
     const base64Data = renderInfo.dataUrl.replace(/^data:image\/png;base64,/, '');

@@ -598,7 +598,7 @@ async function main() {
     recordCheck('PWA: Service Worker public/sw.js exists', hasSW);
     if (hasSW) {
       const swContent = fs.readFileSync(swPath, 'utf8');
-      recordCheck('PWA Service Worker caches seek-the-unseen-v2', swContent.includes('seek-the-unseen-v2'));
+      recordCheck('PWA Service Worker caches seek-the-unseen-v3', swContent.includes('seek-the-unseen-v3'));
       recordCheck('PWA Service Worker handles offline fallback to /offline', swContent.includes('/offline'));
     }
 

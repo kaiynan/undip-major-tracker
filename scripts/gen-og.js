@@ -8,11 +8,27 @@
 
 const fs = require('fs');
 const path = require('path');
+const vm = require('vm');
+const ts = require('typescript');
 const { chromium } = require('playwright');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 const OUTPUT_DIR = path.join(ROOT_DIR, 'public', 'og');
 const FONTS_DIR = path.join(ROOT_DIR, 'public', 'fonts');
+
+function loadSponsorsConfig() {
+  const tsPath = path.join(ROOT_DIR, 'src', 'config', 'sponsors.ts');
+  if (!fs.existsSync(tsPath)) return [];
+  const code = fs.readFileSync(tsPath, 'utf8');
+  const transpiled = ts.transpileModule(code, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+  }).outputText;
+  const mod = { exports: {} };
+  vm.runInNewContext(transpiled, { module: mod, exports: mod.exports });
+  return Array.isArray(mod.exports.SPONSORS) ? mod.exports.SPONSORS : [];
+}
+
+const SPONSORS = loadSponsorsConfig();
 
 // Ensure output directory exists
 if (!fs.existsSync(OUTPUT_DIR)) {
@@ -24,6 +40,13 @@ const silkscreen700Base64 = fs.readFileSync(path.join(FONTS_DIR, 'silkscreen-700
 const geistSansBase64 = fs.readFileSync(path.join(FONTS_DIR, 'geist-sans.woff2')).toString('base64');
 const geistMonoBase64 = fs.readFileSync(path.join(FONTS_DIR, 'geist-mono.woff2')).toString('base64');
 const roadshowLogoBase64 = fs.readFileSync(path.join(ROOT_DIR, 'public', 'logos', 'roadshow.png')).toString('base64');
+const sponsorAssets = SPONSORS.map((s) => {
+  const filePath = path.join(ROOT_DIR, 'public', s.src.replace(/^\//, ''));
+  return {
+    ...s,
+    base64: fs.existsSync(filePath) ? fs.readFileSync(filePath).toString('base64') : null,
+  };
+}).filter((s) => s.base64);
 
 // Brand configuration from brand.ts
 const APP_NAME = 'Seek The Unseen';
@@ -84,6 +107,16 @@ const CARDS = [
 ];
 
 function generateHtml(card) {
+  const sponsorHtml =
+    card.fileName === 'og-default.png' && sponsorAssets.length > 0
+      ? sponsorAssets
+          .map(
+            (s) =>
+              `<img src="data:image/png;base64,${s.base64}" style="height: 31px; width: auto; object-fit: contain; margin-left: 6px;" alt="${s.alt}" />`
+          )
+          .join('')
+      : '';
+
   return `<!DOCTYPE html>
 <html lang="id">
 <head>
@@ -307,6 +340,7 @@ function generateHtml(card) {
           <div class="footer-brand">${APP_NAME}</div>
           <div class="footer-sub">${EVENT_NAME}</div>
         </div>
+        ${sponsorHtml}
       </div>
       <div class="footer-url">${card.footer}</div>
     </div>
@@ -331,7 +365,10 @@ async function generateAllOgImages() {
     deviceScaleFactor: 1,
   });
 
-  for (const card of CARDS) {
+  const regenerateAll = process.argv.includes('--all');
+  const targetCards = regenerateAll ? CARDS : CARDS.filter((c) => c.fileName === 'og-default.png');
+
+  for (const card of targetCards) {
     const outputPath = path.join(OUTPUT_DIR, card.fileName);
     const html = generateHtml(card);
 

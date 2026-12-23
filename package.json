@@ -21,6 +21,7 @@
     "test:round8": "node scripts/test-round8-production.js",
     "test:round9": "node scripts/test-round9-production.js",
     "test:card": "tsx scripts/test-share-card-layout.ts",
+    "test:sponsors": "tsx scripts/test-sponsors.ts",
     "gen:og": "node scripts/gen-og.js"
   },
   "dependencies": {

@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { APP_NAME, EVENT_NAME, TAGLINE } from '@/config/brand';
 import { OFFICIAL_LOGOS } from '@/config/logos';
+import { SPONSORS, Sponsor } from '@/config/sponsors';
 import { ConsultCta } from '@/components/contact/ConsultCta';
 
 const DIMENSIONS = [
@@ -48,7 +49,7 @@ const DIMENSIONS = [
   },
 ];
 
-export function PixelTentangKamiScene() {
+export function PixelTentangKamiScene({ sponsors = SPONSORS }: { sponsors?: Sponsor[] } = {}) {
   return (
     <section
       id="tentang-kami"
@@ -161,6 +162,35 @@ export function PixelTentangKamiScene() {
               </div>
             ))}
           </div>
+
+          {sponsors.length > 0 && (
+            <div
+              className="mt-6 pt-5 border-t border-[#78350F]/60"
+              data-testid="tentang-kami-sponsor-group"
+            >
+              <span className="font-pixel text-[10px] text-[#F59E0B] uppercase block mb-3">
+                SPONSOR
+              </span>
+              <div className="flex flex-wrap items-center gap-4 sm:gap-6">
+                {sponsors.map((sponsor) => (
+                  <div
+                    key={sponsor.id}
+                    data-testid={`sponsor-logo-${sponsor.id}`}
+                    className="flex items-center gap-4"
+                  >
+                    <Image
+                      src={sponsor.src}
+                      alt={sponsor.alt}
+                      width={sponsor.width}
+                      height={sponsor.height}
+                      className="h-12 sm:h-14 w-auto object-contain shrink-0"
+                    />
+                    <span className="font-pixel text-xs text-white">{sponsor.name}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* SERADIP Consultation Card (Prompt G Round 9 Section 4) */}
