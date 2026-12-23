@@ -797,6 +797,8 @@ const roadshowLogoBase64 = fs.readFileSync(path.join(LOGOS_DIR, 'roadshow.png'))
 const seradipLogoBase64 = fs.readFileSync(path.join(LOGOS_DIR, 'seradip.png')).toString('base64');
 const undipLogoBase64 = fs.readFileSync(path.join(LOGOS_DIR, 'undip.png')).toString('base64');
 const saujanaLogoBase64 = fs.readFileSync(path.join(LOGOS_DIR, 'gema-saujana.png')).toString('base64');
+const sponsorLogoPath = path.join(LOGOS_DIR, 'sponsors', 'student-center.png');
+const sponsorLogoBase64 = fs.existsSync(sponsorLogoPath) ? fs.readFileSync(sponsorLogoPath).toString('base64') : '';
 
 const OWNER_STRESS_DATA: CardData = {
   nickname: 'Sedulur Undip',
@@ -1049,9 +1051,14 @@ async function runPixelTests(): Promise<void> {
 
   await page.route('**', (route) => {
     const url = route.request().url();
+    if (url === 'http://localhost/harness') {
+      route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: harnessHtml });
+      return;
+    }
     if (url.includes('logos') || url.endsWith('.png')) {
       let body = undipLogoBase64;
-      if (url.includes('roadshow')) body = roadshowLogoBase64;
+      if (url.includes('/sponsors/') && sponsorLogoBase64) body = sponsorLogoBase64;
+      else if (url.includes('roadshow')) body = roadshowLogoBase64;
       else if (url.includes('seradip')) body = seradipLogoBase64;
       else if (url.includes('saujana') || url.includes('gema')) body = saujanaLogoBase64;
       route.fulfill({ status: 200, contentType: 'image/png', body: Buffer.from(body, 'base64') });
@@ -1060,7 +1067,7 @@ async function runPixelTests(): Promise<void> {
     route.continue();
   });
 
-  await page.setContent(harnessHtml, { waitUntil: 'load' });
+  await page.goto('http://localhost/harness', { waitUntil: 'load' });
   await page.evaluate(() => document.fonts.ready);
 
   const formats: CardFormat[] = ['story', 'square', 'landscape'];
@@ -1079,14 +1086,18 @@ async function runPixelTests(): Promise<void> {
             const canvasA = document.getElementById('canvasA') as HTMLCanvasElement;
             const canvasB = document.getElementById('canvasB') as HTMLCanvasElement;
 
-            (window as any).CardGen.startRecordingDrawCalls();
-            (window as any).CardGen.resetClipEngagedCount();
+            type WindowWithCardGen = Window & {
+              CardGen: typeof import('../src/lib/canvasCardGenerator');
+            };
+            const cardGen = (window as unknown as WindowWithCardGen).CardGen;
+            cardGen.startRecordingDrawCalls();
+            cardGen.resetClipEngagedCount();
 
-            const resA = await (window as any).CardGen.renderResultCard(canvasA, data, format, theme);
-            const drawCalls = (window as any).CardGen.getRecordedDrawCalls();
-            const clipEngaged = (window as any).CardGen.getClipEngagedCount();
+            const resA = await cardGen.renderResultCard(canvasA, data, format, theme);
+            const drawCalls = cardGen.getRecordedDrawCalls();
+            const clipEngaged = cardGen.getClipEngagedCount();
 
-            const invalidCalls: any[] = [];
+            const invalidCalls: Array<{ text: string; width: number; maxWidth: number }> = [];
             for (const call of drawCalls) {
               if (call.resultWidth > call.maxWidth + 0.5) {
                 invalidCalls.push({
@@ -1104,7 +1115,7 @@ async function runPixelTests(): Promise<void> {
             ctxB.strokeText = () => {};
 
             try {
-              await (window as any).CardGen.renderResultCard(canvasB, data, format, theme);
+              await cardGen.renderResultCard(canvasB, data, format, theme);
             } finally {
               ctxB.fillText = origFill;
               ctxB.strokeText = origStroke;
@@ -1216,10 +1227,18 @@ async function runPixelTests(): Promise<void> {
               invalidCalls,
               leakedPixelsCount: leakedPixels.length,
               leakedPixels,
+              sponsorsLoaded: resA.sponsorsLoaded || {},
             };
           },
           { data: ds.data, format: fmt, theme: th }
         );
+
+        for (const [spId, loaded] of Object.entries(res.sponsorsLoaded || {})) {
+          assert(
+            Boolean(loaded),
+            `[${fmt} | ${th} | ${ds.name}] Sponsor image "${spId}" must load via getDecodedImage before drawing`
+          );
+        }
 
         assert(
           res.clipEngaged === 0,

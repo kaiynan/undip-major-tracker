@@ -1,4 +1,4 @@
-const CACHE_NAME = 'seek-the-unseen-v2';
+const CACHE_NAME = 'seek-the-unseen-v3';
 
 const PRECACHE_URLS = [
   '/',
@@ -18,6 +18,7 @@ const PRECACHE_URLS = [
   '/logos/seradip.png',
   '/logos/gema-saujana.png',
   '/logos/undip.png',
+  '/logos/sponsors/student-center.png',
   '/images/logos/undip.png',
   '/images/logos/sedulur-serang-diponegoro.png',
   '/images/logos/gema-saujana.png',

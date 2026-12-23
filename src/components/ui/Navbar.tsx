@@ -9,6 +9,7 @@ import { useQuestionnaire } from '@/contexts/QuestionnaireContext';
 import { useFavorites } from '@/contexts/FavoritesContext';
 import { retroAudio } from '@/lib/retroAudio';
 import { APP_NAME } from '@/config/brand';
+import { SPONSORS, Sponsor } from '@/config/sponsors';
 import { ConsultCta } from '@/components/contact/ConsultCta';
 
 interface InlineNavItem {
@@ -25,7 +26,7 @@ const INLINE_NAV_ITEMS: InlineNavItem[] = [
 
 const subscribeNoop = () => () => {};
 
-export function Navbar() {
+export function Navbar({ sponsors = SPONSORS }: { sponsors?: Sponsor[] } = {}) {
   const pathname = usePathname();
   const router = useRouter();
   const navRef = useRef<HTMLElement>(null);
@@ -281,6 +282,24 @@ export function Navbar() {
                 </p>
               </div>
             </Link>
+            {sponsors.length > 0 && (
+              <div
+                className="hidden min-[360px]:flex items-center gap-1 sm:gap-2 ml-1 sm:ml-2 pl-1 sm:pl-2 border-l border-[#78350F] shrink-0"
+                data-testid="navbar-sponsor"
+              >
+                {sponsors.map((sponsor) => (
+                  <Image
+                    key={sponsor.id}
+                    src={sponsor.src}
+                    alt={sponsor.alt}
+                    width={sponsor.width}
+                    height={sponsor.height}
+                    priority
+                    className="h-[13px] min-[380px]:h-[18px] sm:h-6 md:h-7 lg:h-6 xl:h-8 w-auto object-contain shrink-0"
+                  />
+                ))}
+              </div>
+            )}
           </div>
 
           {/* 2. Middle Column: Inline Nav (visible at >= lg / 1024px) */}

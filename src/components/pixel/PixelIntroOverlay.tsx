@@ -6,14 +6,17 @@ import { PixelGateScene } from './PixelGateScene';
 import { retroAudio } from '@/lib/retroAudio';
 import { FastForward } from 'lucide-react';
 import { APP_NAME, EVENT_NAME, TAGLINE } from '@/config/brand';
+import { SPONSORS, Sponsor } from '@/config/sponsors';
 
 interface PixelIntroOverlayProps {
   onComplete: () => void;
   forcePlay?: boolean;
+  sponsors?: Sponsor[];
 }
 
 export function PixelIntroOverlay({
   onComplete,
+  sponsors = SPONSORS,
 }: PixelIntroOverlayProps) {
   // Frame 0: Loading + Logos (clean full-screen, navbar hidden)
   // Frame 1: Wide establishing shot (Gate with distant Horse Statue centered, Navbar visible)
@@ -183,16 +186,48 @@ export function PixelIntroOverlay({
               {/* 4 Official Brand & Institutional Logos */}
               <div className="flex flex-col items-center justify-center gap-3 mb-2">
                 {/* 1. Roadshow 2027 (Primary Brand / Event Identity) */}
-                <div className="w-16 h-16 sm:w-20 sm:h-20 flex items-center justify-center shrink-0 drop-shadow-[0_0_12px_rgba(245,158,11,0.4)]">
-                  <Image
-                    src="/logos/roadshow.png"
-                    alt="Roadshow 2027"
-                    width={80}
-                    height={80}
-                    priority
-                    className="max-w-full max-h-full object-contain"
-                  />
-                </div>
+                {sponsors.length > 0 ? (
+                  <div className="flex items-center justify-center gap-2.5 sm:gap-3.5 max-w-full">
+                    <div className="w-16 h-16 sm:w-20 sm:h-20 flex items-center justify-center shrink-0 drop-shadow-[0_0_12px_rgba(245,158,11,0.4)]">
+                      <Image
+                        src="/logos/roadshow.png"
+                        alt="Roadshow 2027"
+                        width={80}
+                        height={80}
+                        priority
+                        className="max-w-full max-h-full object-contain"
+                      />
+                    </div>
+                    <span
+                      aria-hidden="true"
+                      className="w-0.5 h-8 sm:h-10 bg-[#78350F] shrink-0"
+                    />
+                    <div className="flex items-center gap-2 shrink-0" data-testid="intro-sponsor">
+                      {sponsors.map((sponsor) => (
+                        <Image
+                          key={sponsor.id}
+                          src={sponsor.src}
+                          alt={sponsor.alt}
+                          width={sponsor.width}
+                          height={sponsor.height}
+                          priority
+                          className="h-10 sm:h-[52px] w-auto object-contain shrink-0"
+                        />
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="w-16 h-16 sm:w-20 sm:h-20 flex items-center justify-center shrink-0 drop-shadow-[0_0_12px_rgba(245,158,11,0.4)]">
+                    <Image
+                      src="/logos/roadshow.png"
+                      alt="Roadshow 2027"
+                      width={80}
+                      height={80}
+                      priority
+                      className="max-w-full max-h-full object-contain"
+                    />
+                  </div>
+                )}
 
                 {/* 2. Supporting Institutional, Organizer & Cabinet Logos (UNDIP, SERADIP, Gema Saujana) */}
                 <div className="flex items-center justify-center gap-4 sm:gap-6">

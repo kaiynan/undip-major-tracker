@@ -108,6 +108,54 @@ async function runNavbarTests() {
             }
           }
 
+          // 4. Sponsor logo check (when visible: never overlaps brand text or right-side controls)
+          const sponsorImgs = Array.from(grid.querySelectorAll('[data-testid="navbar-sponsor"] img')).filter((el) => {
+            const rect = el.getBoundingClientRect();
+            const style = window.getComputedStyle(el);
+            const parentStyle = el.parentElement ? window.getComputedStyle(el.parentElement) : null;
+            return (
+              rect.width > 0 &&
+              rect.height > 0 &&
+              style.display !== 'none' &&
+              style.visibility !== 'hidden' &&
+              (!parentStyle || (parentStyle.display !== 'none' && parentStyle.visibility !== 'hidden'))
+            );
+          });
+
+          const brandEl = grid.querySelector('[data-testid="navbar-brand-text"]');
+          const rightColEl = grid.children[2];
+          const rightControls = rightColEl
+            ? Array.from(rightColEl.querySelectorAll('a, button')).filter((el) => el.getBoundingClientRect().width > 0)
+            : [];
+          const midNav = grid.querySelector('nav.navbar-desktop-nav');
+          const midNavVisible =
+            midNav && window.getComputedStyle(midNav).display !== 'none' ? midNav.getBoundingClientRect() : null;
+
+          for (const sImg of sponsorImgs) {
+            const sr = sImg.getBoundingClientRect();
+            const targets = [];
+            if (brandEl) targets.push({ name: 'navbar-brand-text', rect: brandEl.getBoundingClientRect() });
+            if (midNavVisible) targets.push({ name: 'navbar-desktop-nav', rect: midNavVisible });
+            for (const rc of rightControls) {
+              targets.push({
+                name: rc.getAttribute('aria-label') || rc.textContent?.trim().slice(0, 20) || 'right-control',
+                rect: rc.getBoundingClientRect(),
+              });
+            }
+            for (const t of targets) {
+              const overlapX = Math.max(0, Math.min(sr.right, t.rect.right) - Math.max(sr.left, t.rect.left));
+              const overlapY = Math.max(0, Math.min(sr.bottom, t.rect.bottom) - Math.max(sr.top, t.rect.top));
+              if (overlapX > 1 && overlapY > 1) {
+                collisions.push({
+                  item1: sImg.getAttribute('alt') || 'navbar-sponsor',
+                  item2: t.name,
+                  overlapX: Math.round(overlapX),
+                  overlapY: Math.round(overlapY),
+                });
+              }
+            }
+          }
+
           return { hasOverflow, brandTruncated, collisions };
         });
 

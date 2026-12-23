@@ -30,6 +30,7 @@ import {
 } from '@/config/brand';
 import { INSTAGRAM, CONTACTS, isContactReady } from '@/config/contact';
 import { LOGO_ROADSHOW, LOGO_SERADIP, LOGO_UNDIP, LOGO_GEMA_SAUJANA } from '@/config/logos';
+import { SPONSORS, Sponsor } from '@/config/sponsors';
 import { PALETTE, THEME_PALETTES, ThemeColors } from '@/config/palette';
 import { getInterestTitle } from '@/lib/interestTitle';
 import { getProgramDetailById } from '@/data/programDetails';
@@ -138,6 +139,12 @@ export interface CardItemLayout {
   reasonLines: string[];
 }
 
+export interface SponsorLayoutItem {
+  id: string;
+  name: string;
+  rect: Rect;
+}
+
 export interface CardLayout {
   format: CardFormat;
   width: number;
@@ -151,6 +158,7 @@ export interface CardLayout {
     subtitle: string;
     tagline: string;
     logoItems: Rect[];
+    sponsorItems?: SponsorLayoutItem[];
   };
   participant: {
     box: Rect;
@@ -211,6 +219,7 @@ export interface CardAssets {
     seradip: HTMLImageElement | null;
     saujana: HTMLImageElement | null;
     undip: HTMLImageElement | null;
+    sponsors?: Record<string, HTMLImageElement | null>;
   };
   qrCanvas: HTMLCanvasElement | null;
 }
@@ -220,10 +229,12 @@ export interface CardRenderResult {
   layout: CardLayout;
   format: CardFormat;
   theme: string;
+  sponsorsLoaded?: Record<string, boolean>;
 }
 
 export interface LayoutOptions {
   dummyCtx?: CanvasRenderingContext2D | null;
+  sponsors?: Sponsor[];
 }
 
 // =============================================================================
@@ -927,26 +938,64 @@ export function formatProspectsLine(
 // Layout Engine: Pure Geometry & Degradation Ladder
 // =============================================================================
 
+function buildSponsorLogoRects(
+  sponsors: Sponsor[],
+  roadshowRect: Rect,
+  gap: number,
+  rightLimitX: number
+): SponsorLayoutItem[] {
+  if (!sponsors || sponsors.length === 0) return [];
+  const sponsorH = Math.round(roadshowRect.h * 0.7);
+  if (sponsorH < 40) {
+    console.warn(`[canvasCardGenerator] Sponsor height ${sponsorH}px < 40px minimum, skipping`);
+    return [];
+  }
+  const items: SponsorLayoutItem[] = [];
+  let cursorX = roadshowRect.x + roadshowRect.w + gap;
+  const sponsorY = roadshowRect.y + Math.round((roadshowRect.h - sponsorH) / 2);
+
+  for (const sponsor of sponsors) {
+    const aspect = sponsor.width > 0 && sponsor.height > 0 ? sponsor.width / sponsor.height : 1;
+    const sponsorW = Math.round(sponsorH * aspect);
+    if (cursorX + sponsorW > rightLimitX) {
+      console.warn(`[canvasCardGenerator] Sponsor "${sponsor.id}" does not fit before rightLogosStartX (${cursorX + sponsorW} > ${rightLimitX}), skipping`);
+      continue;
+    }
+    items.push({
+      id: sponsor.id,
+      name: sponsor.name,
+      rect: { x: cursorX, y: sponsorY, w: sponsorW, h: sponsorH },
+    });
+    cursorX += sponsorW + gap;
+  }
+  return items;
+}
+
 export function layoutCard(
   format: CardFormat,
   data: CardData,
   options?: LayoutOptions
 ): CardLayout {
   const dummyCtx = options?.dummyCtx || null;
+  const sponsors = options?.sponsors ?? SPONSORS;
 
   if (format === 'story') {
-    return layoutStoryCard(data, dummyCtx);
+    return layoutStoryCard(data, dummyCtx, sponsors);
   } else if (format === 'square') {
-    return layoutSquareCard(data, dummyCtx);
+    return layoutSquareCard(data, dummyCtx, sponsors);
   } else {
-    return layoutLandscapeCard(data, dummyCtx);
+    return layoutLandscapeCard(data, dummyCtx, sponsors);
   }
 }
 
 /**
  * STORY FORMAT (1080 x 1920, 9:16)
  */
-function layoutStoryCard(data: CardData, ctx: CanvasRenderingContext2D | null): CardLayout {
+function layoutStoryCard(
+  data: CardData,
+  ctx: CanvasRenderingContext2D | null,
+  sponsors: Sponsor[] = SPONSORS
+): CardLayout {
   const width = 1080;
   const height = 1920;
   const safe = getSafeRect(width, height);
@@ -1031,6 +1080,7 @@ function layoutStoryCard(data: CardData, ctx: CanvasRenderingContext2D | null): 
     // 3: UNDIP
     { x: rightLogosStartX + (instLogoW + instLogoGap) * 2, y: headerY, w: instLogoW, h: logoH },
   ];
+  const sponsorItems = buildSponsorLogoRects(sponsors, logoItems[0], instLogoGap, rightLogosStartX - instLogoGap);
 
   // Header Title, Event Name, Tagline
   const titleY = headerY + logoH + 12;
@@ -1199,6 +1249,7 @@ function layoutStoryCard(data: CardData, ctx: CanvasRenderingContext2D | null): 
       subtitle: EVENT_NAME,
       tagline: TAGLINE,
       logoItems,
+      sponsorItems,
     },
     participant: {
       box: participantBox,
@@ -1244,7 +1295,11 @@ function layoutStoryCard(data: CardData, ctx: CanvasRenderingContext2D | null): 
 /**
  * SQUARE FORMAT (1080 x 1080, 1:1)
  */
-function layoutSquareCard(data: CardData, ctx: CanvasRenderingContext2D | null): CardLayout {
+function layoutSquareCard(
+  data: CardData,
+  ctx: CanvasRenderingContext2D | null,
+  sponsors: Sponsor[] = SPONSORS
+): CardLayout {
   const width = 1080;
   const height = 1080;
   const safe = getSafeRect(width, height);
@@ -1325,6 +1380,7 @@ function layoutSquareCard(data: CardData, ctx: CanvasRenderingContext2D | null):
     { x: rightLogosStartX + instLogoW + instLogoGap, y: headerY, w: instLogoW, h: logoH },
     { x: rightLogosStartX + (instLogoW + instLogoGap) * 2, y: headerY, w: instLogoW, h: logoH },
   ];
+  const sponsorItems = buildSponsorLogoRects(sponsors, logoItems[0], instLogoGap, rightLogosStartX - instLogoGap);
 
   const titleY = headerY + logoH + 8;
   const headerH = logoH + 8 + 24 + 6 + 16 + 4 + 14 + 4; // logoH + gap + title (24) + gap + sub (16) + gap + tag (14) + pad
@@ -1435,6 +1491,7 @@ function layoutSquareCard(data: CardData, ctx: CanvasRenderingContext2D | null):
       subtitle: EVENT_NAME,
       tagline: TAGLINE,
       logoItems,
+      sponsorItems,
     },
     participant: {
       box: participantBox,
@@ -1477,7 +1534,11 @@ function layoutSquareCard(data: CardData, ctx: CanvasRenderingContext2D | null):
  * LANDSCAPE FORMAT (1920 x 1080, 16:9)
  * Two-column layout with left overview and right 3 stacked cards
  */
-function layoutLandscapeCard(data: CardData, ctx: CanvasRenderingContext2D | null): CardLayout {
+function layoutLandscapeCard(
+  data: CardData,
+  ctx: CanvasRenderingContext2D | null,
+  sponsors: Sponsor[] = SPONSORS
+): CardLayout {
   const width = 1920;
   const height = 1080;
   const safe = getSafeRect(width, height);
@@ -1538,6 +1599,7 @@ function layoutLandscapeCard(data: CardData, ctx: CanvasRenderingContext2D | nul
     // 3: UNDIP
     { x: rightLogosStartX + (instLogoW + instLogoGap) * 2, y: startY, w: instLogoW, h: logoH },
   ];
+  const sponsorItems = buildSponsorLogoRects(sponsors, logoItems[0], instLogoGap, rightLogosStartX - instLogoGap);
 
   const titleY = startY + logoH + 10;
   const headerH = logoH + 10 + 30 + 8 + 18 + 6 + 16 + 4; // logoH + gap + title (30) + gap + sub (18) + gap + tag (16) + pad
@@ -1790,6 +1852,7 @@ function layoutLandscapeCard(data: CardData, ctx: CanvasRenderingContext2D | nul
       subtitle: EVENT_NAME,
       tagline: TAGLINE,
       logoItems,
+      sponsorItems,
     },
     participant: {
       box: participantBox,
@@ -2252,7 +2315,7 @@ function paintHeader(
   assets: CardAssets
 ): void {
   const { header, safe } = layout;
-  const { brandTitle, subtitle, tagline, logoItems } = header;
+  const { brandTitle, subtitle, tagline, logoItems, sponsorItems } = header;
 
   ctx.save();
 
@@ -2299,6 +2362,25 @@ function paintHeader(
       });
     }
   });
+
+  // Draw sponsor logos directly on card background (no plate, exact aspect ratio)
+  if (sponsorItems && sponsorItems.length > 0 && assets.logos.sponsors) {
+    for (const item of sponsorItems) {
+      const img = assets.logos.sponsors[item.id];
+      if (img && img.complete && img.naturalWidth > 0) {
+        const aspect = img.naturalWidth / img.naturalHeight;
+        let drawW = item.rect.w;
+        let drawH = drawW / aspect;
+        if (drawH > item.rect.h) {
+          drawH = item.rect.h;
+          drawW = drawH * aspect;
+        }
+        const drawX = item.rect.x + (item.rect.w - drawW) / 2;
+        const drawY = item.rect.y + (item.rect.h - drawH) / 2;
+        ctx.drawImage(img, drawX, drawY, drawW, drawH);
+      }
+    }
+  }
 
   // App Theme Title (SEEK THE UNSEEN) below logo row
   const isLandscape = layout.format === 'landscape';
@@ -2917,22 +2999,37 @@ export async function renderResultCard(
   canvas: HTMLCanvasElement,
   data: CardData,
   format: CardFormat = 'story',
-  theme: CardTheme = 'golden-hour'
+  theme: CardTheme = 'golden-hour',
+  options?: { sponsors?: Sponsor[] }
 ): Promise<CardRenderResult> {
   await ensureFontsLoaded();
 
-  // Load all 4 official logos: Roadshow (primary), SERADIP, Gema Saujana, UNDIP
-  const [roadshowLogo, seradipLogo, saujanaLogo, undipLogo] = await Promise.all([
+  const activeSponsors = options?.sponsors ?? SPONSORS;
+
+  // Load all 4 official logos: Roadshow (primary), SERADIP, Gema Saujana, UNDIP, plus sponsors
+  const [roadshowLogo, seradipLogo, saujanaLogo, undipLogo, ...sponsorImages] = await Promise.all([
     getDecodedImage(LOGO_ROADSHOW.src),
     getDecodedImage(LOGO_SERADIP.src),
     getDecodedImage(LOGO_GEMA_SAUJANA.src),
     getDecodedImage(LOGO_UNDIP.src),
+    ...activeSponsors.map((s) => getDecodedImage(s.src)),
   ]);
 
   if (!roadshowLogo) console.warn('[canvasCardGenerator] Roadshow logo could not be loaded');
   if (!seradipLogo) console.warn('[canvasCardGenerator] SERADIP logo could not be loaded');
   if (!saujanaLogo) console.warn('[canvasCardGenerator] Gema Saujana logo could not be loaded');
   if (!undipLogo) console.warn('[canvasCardGenerator] UNDIP logo could not be loaded');
+
+  const sponsorMap: Record<string, HTMLImageElement | null> = {};
+  const sponsorsLoaded: Record<string, boolean> = {};
+  activeSponsors.forEach((s, idx) => {
+    const img = sponsorImages[idx] || null;
+    sponsorMap[s.id] = img;
+    sponsorsLoaded[s.id] = Boolean(img && img.complete && img.naturalWidth > 0);
+    if (!sponsorsLoaded[s.id]) {
+      console.warn(`[canvasCardGenerator] Sponsor logo "${s.id}" could not be loaded`);
+    }
+  });
 
   // Generate QR Code targeting SITE_URL
   let qrCanvas: HTMLCanvasElement | null = null;
@@ -2958,12 +3055,13 @@ export async function renderResultCard(
       seradip: seradipLogo,
       saujana: saujanaLogo,
       undip: undipLogo,
+      sponsors: sponsorMap,
     },
     qrCanvas,
   };
 
   const dummyCtx = canvas.getContext('2d');
-  const layout = layoutCard(format, data, { dummyCtx });
+  const layout = layoutCard(format, data, { dummyCtx, sponsors: activeSponsors });
 
   canvas.width = layout.width;
   canvas.height = layout.height;
@@ -2980,6 +3078,7 @@ export async function renderResultCard(
     layout,
     format,
     theme,
+    sponsorsLoaded,
   };
 }
 

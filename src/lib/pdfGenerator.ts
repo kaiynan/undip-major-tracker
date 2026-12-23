@@ -23,6 +23,7 @@ import { ProgramScore, FacultyScore, StudyProgram, Faculty, DimensionScore, isPs
 import { getTopProgramExplanation, getTopThreeComparison } from '@/lib/matchReasons';
 import { getInterestTitle, InterestTitleResult } from '@/lib/interestTitle';
 import { CONTACTS, INSTAGRAM, waLink } from '@/config/contact';
+import { SPONSORS, Sponsor } from '@/config/sponsors';
 import { getFacultyColor } from '@/lib/exportData';
 import QRCode from 'qrcode';
 
@@ -39,6 +40,7 @@ export interface PdfExportData {
     topLearning: { code: string; label: string; score: number };
   } | null;
   answers?: Record<string, number>;
+  sponsors?: Sponsor[];
 }
 
 /**
@@ -176,12 +178,14 @@ export async function generateResultsPdf(data: PdfExportData): Promise<Blob> {
     console.warn('[pdfGenerator] Font embedding fallback to standard fonts:', err);
   }
 
-  // Pre-load all 4 official logos
-  const [roadshowLogo, undipLogo, seradipLogo, gemaLogo] = await Promise.all([
+  // Pre-load all 4 official logos and any sponsors
+  const activeSponsors = data.sponsors ?? SPONSORS;
+  const [roadshowLogo, undipLogo, seradipLogo, gemaLogo, ...sponsorDataUris] = await Promise.all([
     loadLogoDataUri('/logos/roadshow.png'),
     loadLogoDataUri('/logos/undip.png'),
     loadLogoDataUri('/logos/seradip.png'),
     loadLogoDataUri('/logos/gema-saujana.png'),
+    ...activeSponsors.map((s) => loadLogoDataUri(s.src)),
   ]);
 
   // Build lookups
@@ -268,6 +272,23 @@ export async function generateResultsPdf(data: PdfExportData): Promise<Blob> {
   doc.setFont(bodyFont, 'normal');
   doc.setTextColor(180, 83, 9); // Amber-700
   doc.text(`“${TAGLINE}”`, textLeftX, cursorY + 18);
+
+  // Sponsor logo(s) in empty right side of Page 1 header box (70% of Roadshow 15mm height, PNG with alpha)
+  if (activeSponsors.length > 0) {
+    const sponsorH = 15 * 0.7; // 10.5mm
+    const sponsorY = cursorY + (headerBoxH - sponsorH) / 2;
+    let rightCursorX = marginX + contentWidth - 3.5;
+    for (let i = activeSponsors.length - 1; i >= 0; i--) {
+      const sp = activeSponsors[i];
+      const spUri = sponsorDataUris[i];
+      if (!spUri) continue;
+      const aspect = sp.width > 0 && sp.height > 0 ? sp.width / sp.height : 1;
+      const sponsorW = sponsorH * aspect;
+      const sponsorX = rightCursorX - sponsorW;
+      doc.addImage(spUri, 'PNG', sponsorX, sponsorY, sponsorW, sponsorH);
+      rightCursorX = sponsorX - 3;
+    }
+  }
 
   cursorY += headerBoxH + 4;
 
