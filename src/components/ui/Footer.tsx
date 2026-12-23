@@ -183,7 +183,7 @@ export function Footer() {
             <span>DISCLAIMER RESMI PLATFORM</span>
           </h5>
           <p className="text-xs text-slate-300 leading-relaxed font-normal">
-            &ldquo;{APP_NAME} merupakan platform eksplorasi minat yang membantu calon mahasiswa mengenali program studi Universitas Diponegoro yang memiliki kesesuaian dengan preferensi dan ketertarikan mereka. Hasil rekomendasi <strong>bukan merupakan tes psikologi profesional</strong>, <strong>tidak mengukur kecerdasan atau kemampuan akademik</strong>, <strong>tidak memprediksi peluang diterima di UNDIP</strong>, dan <strong>tidak menjamin keberhasilan akademik maupun karier</strong>. Gunakan hasil ini sebagai referensi awal untuk mengenal program studi dan melakukan eksplorasi lebih lanjut.&rdquo;
+            &ldquo;{APP_NAME} merupakan platform eksplorasi minat yang membantu calon mahasiswa mengenali program studi Universitas Diponegoro yang memiliki kesesuaian dengan preferensi dan ketertarikan mereka. Hasil rekomendasi <strong>bukan merupakan tes psikologi profesional</strong>, <strong>tidak mengukur kecerdasan atau kemampuan akademik</strong>, <strong>tidak memprediksi peluang diterima di UNDIP</strong>, dan <strong>tidak menjamin keberhasilan akademik maupun karier</strong>. Gunakan hasil ini sebagai referensi awal untuk mengenal program studi dan melakukan eksplorasi lebih lanjut. Jawabanmu hanya tersimpan di perangkatmu; kami hanya menghitung jumlah kunjungan halaman, tanpa cookie dan tanpa data pribadi.&rdquo;
           </p>
         </div>
 

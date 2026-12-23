@@ -1,4 +1,4 @@
-const CACHE_NAME = 'seek-the-unseen-v2';
+const CACHE_NAME = 'seek-the-unseen-v3';
 
 const PRECACHE_URLS = [
   '/',
@@ -81,6 +81,7 @@ self.addEventListener('fetch', (event) => {
 
   // Bypass all Next.js development, HMR, and webpack hot reload assets
   if (
+    url.pathname.startsWith('/_vercel/') ||
     url.pathname.includes('/_next/webpack-hmr') ||
     url.pathname.includes('/_next/static/webpack/') ||
     url.pathname.startsWith('/__nextjs') ||
