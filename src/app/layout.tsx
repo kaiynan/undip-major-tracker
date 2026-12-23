@@ -7,6 +7,7 @@ import { Navbar } from '@/components/ui/Navbar';
 import { Footer } from '@/components/ui/Footer';
 import { MobileBottomNav } from '@/components/ui/MobileBottomNav';
 import { PwaRegistrar } from '@/components/ui/PwaRegistrar';
+import { AnalyticsGate } from '@/components/ui/AnalyticsGate';
 import { Suspense } from 'react';
 import { APP_NAME, APP_NAME_SHORT, TAGLINE, EVENT_NAME, SITE_URL } from '@/config/brand';
 
@@ -91,6 +92,7 @@ export default function RootLayout({
     <html lang="id" className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
       <body className="min-h-full flex flex-col bg-slate-50 text-slate-900 font-sans">
         <PwaRegistrar />
+        <AnalyticsGate />
         <QuestionnaireProvider>
           <FavoritesProvider>
             <Suspense fallback={<header className="h-16 bg-white border-b border-slate-200" />}>

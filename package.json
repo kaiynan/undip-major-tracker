@@ -9,7 +9,7 @@
     "start": "next start",
     "serve:out": "node scripts/serve-out.js out 3222",
     "lint": "eslint",
-    "test": "tsx src/lib/engine.test.ts && tsx src/lib/campusProjection.test.ts && tsx src/lib/matchReasons.test.ts && tsx src/lib/interestSpread.test.ts && tsx src/lib/interestTitle.test.ts && tsx src/lib/exportData.test.ts && tsx src/components/pixel/FacultyMapTourSheet.test.ts && tsx src/components/contact/ConsultCta.test.ts && tsx scripts/test-data-integrity.ts",
+    "test": "tsx src/lib/engine.test.ts && tsx src/lib/campusProjection.test.ts && tsx src/lib/matchReasons.test.ts && tsx src/lib/interestSpread.test.ts && tsx src/lib/interestTitle.test.ts && tsx src/lib/exportData.test.ts && tsx src/lib/analyticsFilter.test.ts && tsx src/components/pixel/FacultyMapTourSheet.test.ts && tsx src/components/contact/ConsultCta.test.ts && tsx scripts/test-data-integrity.ts",
     "test:data": "tsx scripts/test-data-integrity.ts",
     "test:build-css": "node scripts/test-build-css.js",
     "test:prod": "node scripts/test-prod-render.js",
@@ -22,12 +22,14 @@
     "test:round9": "node scripts/test-round9-production.js",
     "test:card": "tsx scripts/test-share-card-layout.ts",
     "test:sponsors": "tsx scripts/test-sponsors.ts",
+    "test:analytics": "node scripts/test-analytics.js",
     "gen:og": "node scripts/gen-og.js"
   },
   "dependencies": {
     "@capacitor/android": "7.6.10",
     "@capacitor/core": "7.6.10",
     "@capacitor/ios": "7.6.10",
+    "@vercel/analytics": "2.0.1",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.9",
     "lucide-react": "^1.69.0",
